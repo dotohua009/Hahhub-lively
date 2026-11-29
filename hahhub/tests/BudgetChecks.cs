@@ -44,6 +44,7 @@ internal static class BudgetChecks {
                 using(var source=sample.IsEmpty?null:wallpaper.Clone(sample,PixelFormat.Format32bppRgb)){
                     if(hole!=null){g.Flush();hole.DrawDesktop(buffer,W,H,source,sample);}
                     else if(ink!=null){g.Flush();ink.DrawDesktop(buffer,W,H);}
+                    else if(portal!=null){g.Flush();portal.DrawDesktop(buffer,W,H);}
                     else effect.Draw(g,W,H,0,0,source,sample);
                 }
                 g.Flush(FlushIntention.Sync);work.Stop();
@@ -62,28 +63,29 @@ internal static class BudgetChecks {
         Check(p95<=1000.0/60,name+" exceeded the 60 FPS render budget at P95");
         return new{name,p95Ms=Math.Round(p95,2),p99Ms=Math.Round(times[(int)(times.Count*.99)],2),overFrame=times.Count(ms=>ms>1000.0/60),samples=times.Count,peak,drained=true};
     }
-    sealed class BenchmarkPortalSource : IScaledPortalScreenSource {
+    sealed class BenchmarkPortalSource : IPortalScreenSource {
         readonly List<Output> screens;
         public BenchmarkPortalSource(List<Output> screens) { this.screens = screens; }
         public IList<Output> ConnectedScreens() { return screens; }
         public unsafe bool CaptureExact(Rectangle screenBounds, Rectangle sourceRect, uint* destPixels) {
-            return CaptureSquare(screenBounds, sourceRect, destPixels, sourceRect.Width);
-        }
-        public unsafe bool CaptureSquare(Rectangle screenBounds, Rectangle sourceRect, uint* destPixels, int destSize) {
             var valid = Rectangle.Intersect(screenBounds, sourceRect);
             if (valid.IsEmpty) return false;
-            int total = destSize * destSize;
+            int w = sourceRect.Width, h = sourceRect.Height;
+            int total = w * h;
             ulong* p64 = (ulong*)destPixels;
             int pairs = total >> 1;
             ulong fill = screenBounds.Y >= 1400 ? 0xffff40a0ffff40a0ul : 0xff20a0ffff20a0fful;
             for (int i = 0; i < pairs; i++) p64[i] = fill;
             if ((total & 1) != 0) destPixels[total - 1] = (uint)fill;
-            // Expose a bottom cut edge on very large viewports so the cut-edge soft-blur path is also exercised under 60 FPS load.
-            if (sourceRect.Bottom > screenBounds.Bottom) {
-                int cutRow = Math.Max(1, Math.Min(destSize - 1, (int)((long)(screenBounds.Bottom - sourceRect.Top) * destSize / sourceRect.Height)));
-                for (int y = cutRow; y < destSize; y++) {
-                    uint* row = destPixels + y * destSize;
-                    for (int x = 0; x < destSize; x++) row[x] = 0;
+            // Zero out regions outside screenBounds so exposed cut edges are genuinely exercised at 1:1 native pixels.
+            if (valid.Width != w || valid.Height != h) {
+                int ox = valid.X - sourceRect.X, oy = valid.Y - sourceRect.Y;
+                int vr = ox + valid.Width, vb = oy + valid.Height;
+                for (int y = 0; y < h; y++) {
+                    uint* row = destPixels + y * w;
+                    if (y < oy || y >= vb) { for (int x = 0; x < w; x++) row[x] = 0; continue; }
+                    for (int x = 0; x < ox; x++) row[x] = 0;
+                    for (int x = vr; x < w; x++) row[x] = 0;
                 }
             }
             return true;
@@ -125,8 +127,8 @@ internal static class BudgetChecks {
                     g.CompositingMode = CompositingMode.SourceCopy; g.FillRectangle(Brushes.Transparent, dirty);
                     g.CompositingMode = CompositingMode.SourceOver;
                 }
-                portal.Draw(g, W, H, 0, 0, null, Rectangle.Empty);
                 g.Flush(FlushIntention.Sync);
+                portal.DrawDesktop(buffer, W, H);
                 wormhole.Render(portal.ActiveWormholes(), portal.CurrentTimeMs);
                 work.Stop();
                 if (!area.IsEmpty) { double ms = work.Elapsed.TotalMilliseconds; portal.Budget.Observe(ms); if (i >= 24) times.Add(ms); }

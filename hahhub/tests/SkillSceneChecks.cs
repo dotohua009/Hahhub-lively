@@ -398,10 +398,16 @@ internal static class SkillSceneChecks {
                 Require(whLeft.Count==1&&whLeft[0].ScreenBounds==main.Bounds,"default mapped mode selects primary non-keyboard display");
                 int leftCenterX=whLeft[0].Viewport.X+whLeft[0].Viewport.Width/2;
                 Require(leftCenterX<main.Bounds.Left+main.Bounds.Width/2,"left keyboard key maps to left side of target screen");
-                // Verify synced wormhole content carries keyboard-screen color (magenta 0xffff40a0) rather than target screen color.
+                // Verify synced wormhole content carries keyboard-screen color (magenta 0xffff40a0) at exact 1:1 native pixels.
                 Require(whLeft[0].ContentSprite!=null&&whLeft[0].ContentOpacity>0.5f,"syncWormholeContent populates keyboard mirror sprite");
-                uint mirrorCenter=whLeft[0].ContentSprite.data[(whLeft[0].ContentSprite.h/2)*whLeft[0].ContentSprite.w+(whLeft[0].ContentSprite.w/2)];
+                Require(whLeft[0].ContentSprite.w>=whLeft[0].ContentBounds.Width&&whLeft[0].ContentSprite.h>=whLeft[0].ContentBounds.Height,"wormhole content buffer covers exact 1:1 native bounds");
+                uint mirrorCenter=whLeft[0].ContentSprite.data[(whLeft[0].ContentBounds.Height/2)*whLeft[0].ContentSprite.w+(whLeft[0].ContentBounds.Width/2)];
                 Require(((mirrorCenter>>16)&255)>180&&((mirrorCenter)&255)>110&&((mirrorCenter>>8)&255)<120,"wormhole content disc must carry keyboard screen pixels");
+
+                // Verify even when the ring expands huge (full-screen), captured content stays strictly 1:1 native pixel resolution (never magnified/downsampled).
+                for(int f=56;f<=320;f++){time=f*1000.0/60;peekPortal.Bounds(W,H);}
+                var whHuge=peekPortal.ActiveWormholes();
+                Require(whHuge.Count==1&&whHuge[0].ContentSprite!=null&&whHuge[0].ContentBounds.Width>600&&whHuge[0].ContentSprite.w>=whHuge[0].ContentBounds.Width&&whHuge[0].ContentSprite.h>=whHuge[0].ContentBounds.Height,"giant expanded portal content must stay strictly 1:1 native pixels without scaling blur");
 
                 // Repeat same key in mapped mode -> identical target center.
                 peekPortal.Clear();time=3000;peekPortal.Strike(keyLeft);

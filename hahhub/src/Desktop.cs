@@ -108,9 +108,11 @@ internal sealed class Surface : NativeWindow,IDisposable
         var sample=(sampleWallpaper||VideoPlayer!=IntPtr.Zero)?effect.SampleArea(screen.Width,screen.Height):Rectangle.Empty;
         var frame=wallpaper.Read(screen,sample,Handle,VideoPlayer);var hole=effect as BlackHole;
         var splash=effect as InkSplash;
-        if(hole!=null||splash!=null){
+        var portal=effect as SlingPortal;
+        if(hole!=null||splash!=null||portal!=null){
             graphics.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
             if(splash!=null)splash.DrawDesktop(buffer,screen.Width,screen.Height);
+            else if(portal!=null)portal.DrawDesktop(buffer,screen.Width,screen.Height);
             else hole.DrawDesktop(buffer,screen.Width,screen.Height,frame,sample);
         }else{effect.Draw(graphics,screen.Width,screen.Height,windowArea.X,windowArea.Y,frame,sample);graphics.Flush();}
         // Keep geometry in screen coordinates, but put only the affected pixels above the video.

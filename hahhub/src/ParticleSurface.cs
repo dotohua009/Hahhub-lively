@@ -5,14 +5,26 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
 // Batch many premultiplied sprites into one partial overlay. All coordinates passed by effects are calibrated pixels.
-internal sealed class ParticleSprite {
+internal sealed class ParticleSprite : IDisposable {
     public readonly int w,h;public readonly uint[] data;
+    GCHandle pin;Bitmap bmp;
     public ParticleSprite(int width,int height){w=width;h=height;data=new uint[w*h];}
     public ParticleSprite(Bitmap bmp,Rectangle src){
         w=src.Width;h=src.Height;data=new uint[w*h];
         var image=bmp.LockBits(src,ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
         try{unsafe{fixed(uint* dest=data){for(int y=0;y<h;y++)Buffer.MemoryCopy((byte*)image.Scan0+y*image.Stride,dest+y*w,w*4,w*4);}}}
         finally{bmp.UnlockBits(image);}
+    }
+    public Bitmap AsBitmap(){
+        if(bmp==null){
+            pin=GCHandle.Alloc(data,GCHandleType.Pinned);
+            bmp=new Bitmap(w,h,w*4,PixelFormat.Format32bppPArgb,pin.AddrOfPinnedObject());
+        }
+        return bmp;
+    }
+    public void Dispose(){
+        if(bmp!=null){bmp.Dispose();bmp=null;}
+        if(pin.IsAllocated)pin.Free();
     }
 }
 internal sealed class ParticleSurface : IDisposable {
@@ -179,6 +191,42 @@ internal sealed class ParticleSurface : IDisposable {
                 for(int x=0;x<dstW;x++,sxFp+=stepX){
                     int sx=sxFp>>16;if(sx>=w)sx=w-1;
                     dRow[x]=sRow[sx];
+                }
+            }
+        }
+    }
+    public unsafe void BlitOverTo(uint* dstPixels,int dstW,int dstH){
+        if(dstPixels==null||dstW<=0||dstH<=0||area.IsEmpty)return;
+        int y0=Math.Max(0,area.Top), y1=Math.Min(h,area.Bottom);
+        int x0=Math.Max(0,area.Left), x1=Math.Min(w,area.Right);
+        if(x0>=x1||y0>=y1)return;
+        double scaleX=(double)dstW/w, scaleY=(double)dstH/h;
+        fixed(uint* src=data){
+            for(int sy=y0;sy<y1;sy++){
+                uint* sRow=src+sy*w;
+                int dy0=(int)(sy*scaleY), dy1=(int)((sy+1)*scaleY);
+                if(dy1<=dy0)dy1=dy0+1;if(dy1>dstH)dy1=dstH;
+                for(int sx=x0;sx<x1;sx++){
+                    uint pix=sRow[sx];
+                    if(pix==0)continue;
+                    int dx0=(int)(sx*scaleX), dx1=(int)((sx+1)*scaleX);
+                    if(dx1<=dx0)dx1=dx0+1;if(dx1>dstW)dx1=dstW;
+                    uint a=pix>>24;
+                    if(a==255){
+                        for(int dy=dy0;dy<dy1;dy++){
+                            uint* dRow=dstPixels+dy*dstW;
+                            for(int dx=dx0;dx<dx1;dx++)dRow[dx]=pix;
+                        }
+                    }else{
+                        uint inv=256-a;
+                        for(int dy=dy0;dy<dy1;dy++){
+                            uint* dRow=dstPixels+dy*dstW;
+                            for(int dx=dx0;dx<dx1;dx++){
+                                uint d=dRow[dx];
+                                dRow[dx]=d==0?pix:pix+Dim(d,inv);
+                            }
+                        }
+                    }
                 }
             }
         }

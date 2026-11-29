@@ -75,12 +75,21 @@ internal sealed class SlingPortal : SkillScene, IDisposable {
         public Rectangle lastViewport;
         public float peekNormX, peekNormY;
         public ParticleSprite peekSprite;
+        public Rectangle peekBounds;
         public double lastPeekMs = -1e9;
+        public int lastPeekOp = -1;
         public bool hasPeekFrame;
         public ParticleSprite mirrorSprite;
+        public Rectangle mirrorBounds;
         public double lastMirrorMs = -1e9;
+        public int lastMirrorOp = -1;
         public bool hasMirrorFrame;
         public int seed;
+        public void DisposeSprites() {
+            if (peekSprite != null) { peekSprite.Dispose(); peekSprite = null; }
+            if (mirrorSprite != null) { mirrorSprite.Dispose(); mirrorSprite = null; }
+            hasPeekFrame = hasMirrorFrame = false;
+        }
     }
 
     struct Spark {
@@ -102,6 +111,7 @@ internal sealed class SlingPortal : SkillScene, IDisposable {
     int bakedColor = -1;
     int nextClusterId = 1;
     double previous = -1;
+    double lastFrameCaptureMs = -1e9;
 
     public SlingPortal(GlassData data, Func<double> time = null, IPortalScreenSource source = null) : base(data, time) {
         rng = new Random(time == null ? Guid.NewGuid().GetHashCode() : 91831);
@@ -140,14 +150,17 @@ internal sealed class SlingPortal : SkillScene, IDisposable {
             if (cl.lastViewport.IsEmpty) continue;
 
             ParticleSprite content = null;
+            Rectangle contentBounds = Rectangle.Empty;
             float contentOp = 0f;
             if (tuning.syncWormholeContent) {
                 float ringFull = Smooth(cl.swept / (Tau * .92f));
                 float openFrac = Smooth((cl.radius - 42f) / 85f);
                 float depth = ringFull * cl.fade * (.38f + .62f * openFrac);
-                if (depth > .04f && TryUpdateMirror(cl, rimRgb)) {
+                int opByte = Math.Min(255, Math.Max(0, (int)(255f * Math.Min(1f, ringFull * cl.fade * (.88f + .12f * openFrac)))));
+                if (depth > .04f && opByte > 4 && TryUpdateMirror(cl, opByte)) {
                     content = cl.mirrorSprite;
-                    contentOp = Math.Min(1f, ringFull * cl.fade * (.88f + .12f * openFrac));
+                    contentBounds = cl.mirrorBounds;
+                    contentOp = opByte / 255f;
                 }
             }
 
@@ -164,6 +177,7 @@ internal sealed class SlingPortal : SkillScene, IDisposable {
                 Seed = cl.seed,
                 BudgetLevel = bLevel,
                 ContentSprite = content,
+                ContentBounds = contentBounds,
                 ContentOpacity = contentOp
             });
         }
@@ -172,26 +186,34 @@ internal sealed class SlingPortal : SkillScene, IDisposable {
     public override bool Active { get { return contacts.Count > 0 || sparks.Count > 0; } }
     protected override double Tail { get { return 580; } }
 
+    void ClearClusters() {
+        foreach (var cl in clustersByLeader.Values) cl.DisposeSprites();
+        clustersByLeader.Clear();
+        activeClusters.Clear();
+    }
+
     public override void Clear() {
         base.Clear();
         members.Clear();
-        clustersByLeader.Clear();
-        activeClusters.Clear();
+        ClearClusters();
         sparks.Clear();
         previous = -1;
     }
 
     protected override void Evicted(Contact p) {
         members.Remove(p);
-        clustersByLeader.Remove(p);
+        Cluster dead;
+        if (clustersByLeader.TryGetValue(p, out dead)) {
+            dead.DisposeSprites();
+            clustersByLeader.Remove(p);
+        }
     }
 
     public void Dispose() {
         if (layer != null) { layer.Dispose(); layer = null; }
         if (ownsSource && screenSource != null) screenSource.Dispose();
         members.Clear();
-        clustersByLeader.Clear();
-        activeClusters.Clear();
+        ClearClusters();
         sparks.Clear();
     }
 
@@ -624,7 +646,10 @@ internal sealed class SlingPortal : SkillScene, IDisposable {
         if (clustersByLeader.Count > usedLeaders.Count) {
             var dead = new List<Contact>();
             foreach (var k in clustersByLeader.Keys) if (!usedLeaders.Contains(k)) dead.Add(k);
-            foreach (var k in dead) clustersByLeader.Remove(k);
+            foreach (var k in dead) {
+                clustersByLeader[k].DisposeSprites();
+                clustersByLeader.Remove(k);
+            }
         }
     }
 
@@ -701,74 +726,119 @@ internal sealed class SlingPortal : SkillScene, IDisposable {
         }
     }
 
-    unsafe bool TryUpdatePeek(Cluster cl, int rimRgb) {
+    static void EnsureCapacitySprite(ref ParticleSprite sp, int w, int h) {
+        if (sp != null && sp.w >= w && sp.h >= h) return;
+        int nw = Math.Max(sp != null ? sp.w : 0, (w + 127) & ~127);
+        int nh = Math.Max(sp != null ? sp.h : 0, (h + 127) & ~127);
+        if (sp != null) sp.Dispose();
+        sp = new ParticleSprite(nw, nh);
+    }
+
+    unsafe bool TryUpdatePeek(Cluster cl, int peekOp) {
         if (!tuning.peekScreen || screenSource == null) return false;
         EnsureScreenPicked(cl);
         if (cl.sourceScreen.IsEmpty) return false;
-        var vp = PortalLens.PickViewport(cl.sourceScreen, cl.peekNormX, cl.peekNormY, cl.radius);
-        int side = vp.Width;
-        if (side <= 0) return false;
-        cl.lastViewport = vp;
-        int spriteSide = Math.Min(side, Budget.Level >= 3 ? 448 : Budget.Level == 2 ? 360 : 288);
-        bool sizeChanged = cl.peekSprite == null || cl.peekSprite.w != spriteSide;
-        double interval = Budget.Level >= 3 ? PeekIntervalMs : Budget.Level == 2 ? 48.0 : 72.0;
-        if (side > 640) interval = Math.Max(interval, 50.0);
-        if (side > 1400) interval = Math.Max(interval, 64.0);
-        // Re-capture on 30 FPS cadence OR whenever the radius grew so new outer pixels reveal 1:1 with zero stretch jitter.
-        if (!cl.hasPeekFrame || sizeChanged || now - cl.lastPeekMs >= interval || now < cl.lastPeekMs) {
-            if (sizeChanged) cl.peekSprite = new ParticleSprite(spriteSide, spriteSide);
-            var scaled = screenSource as IScaledPortalScreenSource;
-            bool useScaled = scaled != null && side > spriteSide;
-            int capSide = useScaled ? spriteSide : side;
-            int needed = capSide * capSide;
+
+        int cx = (int)Math.Round(cl.center.X);
+        int cy = (int)Math.Round(cl.center.Y);
+        float drawR = Math.Max(16f, cl.radius * 1.01f);
+        int r = (int)Math.Ceiling(drawR);
+        var discBox = new Rectangle(cx - r, cy - r, r * 2, r * 2);
+        var vis = Rectangle.Intersect(RenderWorld, discBox);
+        if (vis.Width <= 0 || vis.Height <= 0) return false;
+
+        int srcCx = cl.sourceScreen.Left + (int)Math.Round(cl.peekNormX * cl.sourceScreen.Width);
+        int srcCy = cl.sourceScreen.Top + (int)Math.Round(cl.peekNormY * cl.sourceScreen.Height);
+        cl.lastViewport = new Rectangle(srcCx - r, srcCy - r, r * 2, r * 2);
+        var srcVis = new Rectangle(srcCx + (vis.X - cx), srcCy + (vis.Y - cy), vis.Width, vis.Height);
+        var validAbs = Rectangle.Intersect(cl.sourceScreen, srcVis);
+        if (validAbs.IsEmpty) return false;
+
+        int area = vis.Width * vis.Height;
+        double interval = Budget.Level >= 3 ? PeekIntervalMs : Budget.Level == 2 ? 50.0 : 75.0;
+        if (area > 350000) interval = Math.Max(interval, 50.0);
+        if (area > 750000) interval = Math.Max(interval, 68.0);
+        bool smallGrow = area <= 350000 && (cl.peekBounds.IsEmpty || Math.Abs(vis.Width - cl.peekBounds.Width) >= 20 || Math.Abs(vis.Height - cl.peekBounds.Height) >= 20);
+        bool due = !cl.hasPeekFrame || now - cl.lastPeekMs >= interval || now < cl.lastPeekMs
+                || (smallGrow && now - cl.lastPeekMs >= 26.0);
+        // Pace big captures across frames so multiple simultaneous giant portals never spike a single 60 FPS frame.
+        bool frameSlotOpen = !cl.hasPeekFrame || area <= 220000 || now - lastFrameCaptureMs > 8.0 || now < lastFrameCaptureMs;
+
+        if (due && frameSlotOpen) {
+            EnsureCapacitySprite(ref cl.peekSprite, vis.Width, vis.Height);
+            cl.peekBounds = vis;
+            int needed = vis.Width * vis.Height;
             if (peekRaw == null || peekRaw.Length < needed) peekRaw = new uint[Math.Max(needed, 256 * 256)];
             fixed (uint* raw = peekRaw) {
-                bool ok = useScaled
-                    ? scaled.CaptureSquare(cl.sourceScreen, vp, raw, spriteSide)
-                    : screenSource.CaptureExact(cl.sourceScreen, vp, raw);
-                if (ok) {
-                    PortalLens.ComposeDisc(raw, capSide, cl.peekSprite, rimRgb);
+                if (screenSource.CaptureExact(cl.sourceScreen, srcVis, raw)) {
+                    var validLocal = new Rectangle(validAbs.X - srcVis.X, validAbs.Y - srcVis.Y, validAbs.Width, validAbs.Height);
+                    PortalLens.ComposeVisibleDisc(raw, vis.Width, vis.Height, cl.center.X - vis.X, cl.center.Y - vis.Y, drawR, validLocal, cl.peekSprite, peekOp);
                     cl.hasPeekFrame = true;
                     cl.lastPeekMs = now;
+                    cl.lastPeekOp = peekOp;
+                    lastFrameCaptureMs = now;
                 }
             }
         }
-        return cl.hasPeekFrame;
+        return cl.hasPeekFrame && cl.peekSprite != null && !cl.peekBounds.IsEmpty;
     }
 
-    unsafe bool TryUpdateMirror(Cluster cl, int rimRgb) {
+    unsafe bool TryUpdateMirror(Cluster cl, int mirrorOp) {
         if (!tuning.wormholeOverlay || !tuning.syncWormholeContent || screenSource == null) return false;
         EnsureScreenPicked(cl);
-        if (cl.keyboardScreen.IsEmpty) return false;
-        var kvp = PortalLens.PickKeyboardViewport(cl.keyboardScreen, cl.center, cl.radius);
-        int side = kvp.Width;
-        if (side <= 0) return false;
-        int spriteSide = Math.Min(side, Budget.Level >= 3 ? 384 : Budget.Level == 2 ? 320 : 256);
-        bool sizeChanged = cl.mirrorSprite == null || cl.mirrorSprite.w != spriteSide;
-        double interval = Budget.Level >= 3 ? 42.0 : Budget.Level == 2 ? 60.0 : 88.0;
-        if (side > 560) interval = Math.Max(interval, 56.0);
-        if (side > 1200) interval = Math.Max(interval, 72.0);
-        // Stagger mirror capture away from peek capture so both big discs never spike the same 60 FPS frame.
-        bool staggered = !cl.hasMirrorFrame || sizeChanged || (now - cl.lastPeekMs > 12.0 || now < cl.lastPeekMs);
-        if (staggered && (!cl.hasMirrorFrame || sizeChanged || now - cl.lastMirrorMs >= interval || now < cl.lastMirrorMs)) {
-            if (sizeChanged) cl.mirrorSprite = new ParticleSprite(spriteSide, spriteSide);
-            var scaled = screenSource as IScaledPortalScreenSource;
-            bool useScaled = scaled != null && side > spriteSide;
-            int capSide = useScaled ? spriteSide : side;
-            int needed = capSide * capSide;
+        if (cl.keyboardScreen.IsEmpty || cl.sourceScreen.IsEmpty || cl.lastViewport.IsEmpty) return false;
+
+        float drawR = Math.Max(16f, cl.radius * 1.01f);
+        int wCx = cl.lastViewport.X + cl.lastViewport.Width / 2;
+        int wCy = cl.lastViewport.Y + cl.lastViewport.Height / 2;
+        int r = (int)Math.Ceiling(drawR);
+        var wormDisc = new Rectangle(wCx - r, wCy - r, r * 2, r * 2);
+        var wormVis = Rectangle.Intersect(cl.sourceScreen, wormDisc);
+        if (wormVis.Width <= 0 || wormVis.Height <= 0) return false;
+
+        float sx = cl.keyboardScreen.Width / 1920f;
+        float sy = cl.keyboardScreen.Height / 720f;
+        int kCx = cl.keyboardScreen.Left + (int)Math.Round(cl.center.X * sx);
+        int kCy = cl.keyboardScreen.Top + (int)Math.Round(cl.center.Y * sy);
+        int featherPad = Math.Max(24, Math.Min(64, (int)(drawR * .18f)));
+        var projectedKbd = new Rectangle(
+            wCx + (cl.keyboardScreen.Left - kCx) - featherPad,
+            wCy + (cl.keyboardScreen.Top - kCy) - featherPad,
+            cl.keyboardScreen.Width + featherPad * 2,
+            cl.keyboardScreen.Height + featherPad * 2);
+        wormVis = Rectangle.Intersect(wormVis, projectedKbd);
+        if (wormVis.Width <= 0 || wormVis.Height <= 0) return false;
+
+        var kSrcVis = new Rectangle(kCx + (wormVis.X - wCx), kCy + (wormVis.Y - wCy), wormVis.Width, wormVis.Height);
+        var validAbs = Rectangle.Intersect(cl.keyboardScreen, kSrcVis);
+        if (validAbs.IsEmpty) return false;
+
+        int area = wormVis.Width * wormVis.Height;
+        double interval = Budget.Level >= 3 ? 44.0 : Budget.Level == 2 ? 64.0 : 92.0;
+        if (area > 350000) interval = Math.Max(interval, 64.0);
+        if (area > 750000) interval = Math.Max(interval, 86.0);
+        bool smallGrow = area <= 350000 && (cl.mirrorBounds.IsEmpty || Math.Abs(wormVis.Width - cl.mirrorBounds.Width) >= 24 || Math.Abs(wormVis.Height - cl.mirrorBounds.Height) >= 24);
+        bool frameSlotOpen = !cl.hasMirrorFrame || area <= 220000 || now - lastFrameCaptureMs > 8.0 || now < lastFrameCaptureMs;
+        bool due = !cl.hasMirrorFrame || now - cl.lastMirrorMs >= interval || now < cl.lastMirrorMs
+                || (smallGrow && now - cl.lastMirrorMs >= 32.0);
+
+        if (frameSlotOpen && due) {
+            EnsureCapacitySprite(ref cl.mirrorSprite, wormVis.Width, wormVis.Height);
+            cl.mirrorBounds = wormVis;
+            int needed = wormVis.Width * wormVis.Height;
             if (peekRaw == null || peekRaw.Length < needed) peekRaw = new uint[Math.Max(needed, 256 * 256)];
             fixed (uint* raw = peekRaw) {
-                bool ok = useScaled
-                    ? scaled.CaptureSquare(cl.keyboardScreen, kvp, raw, spriteSide)
-                    : screenSource.CaptureExact(cl.keyboardScreen, kvp, raw);
-                if (ok) {
-                    PortalLens.ComposeDisc(raw, capSide, cl.mirrorSprite, rimRgb);
+                if (screenSource.CaptureExact(cl.keyboardScreen, kSrcVis, raw)) {
+                    var validLocal = new Rectangle(validAbs.X - kSrcVis.X, validAbs.Y - kSrcVis.Y, validAbs.Width, validAbs.Height);
+                    PortalLens.ComposeVisibleDisc(raw, wormVis.Width, wormVis.Height, wCx - wormVis.X, wCy - wormVis.Y, drawR, validLocal, cl.mirrorSprite, mirrorOp);
                     cl.hasMirrorFrame = true;
                     cl.lastMirrorMs = now;
+                    cl.lastMirrorOp = mirrorOp;
+                    lastFrameCaptureMs = now;
                 }
             }
         }
-        return cl.hasMirrorFrame;
+        return cl.hasMirrorFrame && cl.mirrorSprite != null && !cl.mirrorBounds.IsEmpty;
     }
 
     void ComputeArrayGeometry(out PointF center, out float spanR, out float outerR) {
@@ -898,7 +968,55 @@ internal sealed class SlingPortal : SkillScene, IDisposable {
         layer.StampAdd(haloSprite, center.X, center.Y, coreR * 1.35f, coreR * 1.35f, 0f, (int)(92 * coreA));
     }
 
+    static uint Dim(uint c, uint k) {
+        return (((c & 0xff00ff) * k >> 8) & 0xff00ff) | ((((c >> 8) & 0xff00ff) * k) & 0xff00ff00);
+    }
+
+    static unsafe void BlitPeek1to1(ParticleSprite sprite, Rectangle bounds, uint* dstPixels, int dstW, int dstH, bool overwrite) {
+        if (sprite == null || bounds.IsEmpty) return;
+        int validW = Math.Min(sprite.w, bounds.Width);
+        int validH = Math.Min(sprite.h, bounds.Height);
+        int ox = bounds.X, oy = bounds.Y;
+        int sx0 = Math.Max(0, -ox), sy0 = Math.Max(0, -oy);
+        int sx1 = Math.Min(validW, dstW - ox), sy1 = Math.Min(validH, dstH - oy);
+        if (sx0 >= sx1 || sy0 >= sy1) return;
+        int sw = sprite.w;
+        long copyBytes = (long)(sx1 - sx0) * 4L;
+        fixed (uint* src = sprite.data) {
+            if (overwrite) {
+                for (int sy = sy0; sy < sy1; sy++)
+                    Buffer.MemoryCopy(src + sy * sw + sx0, dstPixels + (oy + sy) * dstW + ox + sx0, copyBytes, copyBytes);
+                return;
+            }
+            for (int sy = sy0; sy < sy1; sy++) {
+                uint* sRow = src + sy * sw;
+                uint* dRow = dstPixels + (oy + sy) * dstW + ox;
+                for (int sx = sx0; sx < sx1; sx++) {
+                    uint pix = sRow[sx];
+                    if (pix == 0) continue;
+                    uint a = pix >> 24;
+                    dRow[sx] = a == 255 || dRow[sx] == 0 ? pix : pix + Dim(dRow[sx], 256 - a);
+                }
+            }
+        }
+    }
+
+    // Fast native-memory desktop compositor path (matches BlackHole/InkSplash):
+    // bypasses GDI+ DrawImage scaling/blending so 1:1 native portal pixels blit via memcpy at full 60 FPS.
+    public unsafe void DrawDesktop(Surface.Dib dib, int w, int h) {
+        if (!Active) return;
+        if (w != 1920 || h != 720 || RenderWorld.X != 0 || RenderWorld.Y != 0 || RenderWorld.Width != 1920 || RenderWorld.Height != 720) {
+            using (var g = Graphics.FromImage(dib.bitmap)) Draw(g, w, h, 0, 0, null, Rectangle.Empty);
+            return;
+        }
+        RenderCore(null, (uint*)dib.pixels, w, h);
+    }
+
     protected override void Paint(Graphics g, int w, int h, Bitmap image, Rectangle sample) {
+        unsafe { RenderCore(g, null, w, h); }
+    }
+
+    unsafe void RenderCore(Graphics g, uint* directPixels, int w, int h) {
         EnsureSprites();
         BeginLayer(ref layer, .86f);
 
@@ -908,7 +1026,8 @@ internal sealed class SlingPortal : SkillScene, IDisposable {
         int emberRgb = Mix(baseRgb, 0x7c1504, .62f);
         float timeSec = (float)(now * .001);
 
-        // 1. Portal interior: live cross-screen peek or dark-warm veil + arcane inner mandala.
+        // 1. Portal interior: live 1:1 native-pixel cross-screen peek or dark-warm veil + arcane inner mandala.
+        bool firstPeek = true;
         for (int ci = 0; ci < activeClusters.Count; ci++) {
             var cl = activeClusters[ci];
             float fade = cl.fade;
@@ -917,11 +1036,24 @@ internal sealed class SlingPortal : SkillScene, IDisposable {
             float portalDepth = ringFull * fade * (.38f + .62f * openFrac);
 
             if (portalDepth > .04f && cl.radius > 16f) {
-                if (TryUpdatePeek(cl, baseRgb)) {
-                    // Tightly seat the accretion-blurred disc edge right into the spark band (no gap ring).
-                    int peekOp = Math.Min(255, (int)(255 * Math.Min(1f, ringFull * fade * (.88f + .12f * openFrac))));
-                    float drawD = cl.radius * 2.02f;
-                    layer.Stamp(cl.peekSprite, cl.center.X, cl.center.Y, drawD, drawD, 0f, peekOp);
+                int peekOp = Math.Min(255, (int)(255 * Math.Min(1f, ringFull * fade * (.88f + .12f * openFrac))));
+                if (peekOp > 4 && TryUpdatePeek(cl, peekOp)) {
+                    if (directPixels != null) {
+                        BlitPeek1to1(cl.peekSprite, cl.peekBounds, directPixels, w, h, firstPeek);
+                    } else if (g != null) {
+                        var prevInterp = g.InterpolationMode;
+                        var prevSmooth = g.SmoothingMode;
+                        var prevComp = g.CompositingMode;
+                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
+                        if (firstPeek) g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                        var srcRect = new Rectangle(0, 0, cl.peekBounds.Width, cl.peekBounds.Height);
+                        g.DrawImage(cl.peekSprite.AsBitmap(), cl.peekBounds, srcRect, GraphicsUnit.Pixel);
+                        g.CompositingMode = prevComp;
+                        g.InterpolationMode = prevInterp;
+                        g.SmoothingMode = prevSmooth;
+                    }
+                    firstPeek = false;
                 } else {
                     float d = cl.radius * 2.02f;
                     layer.Stamp(veilSprite, cl.center.X, cl.center.Y, d, d, 0f, (int)(220 * portalDepth));
@@ -1094,6 +1226,11 @@ internal sealed class SlingPortal : SkillScene, IDisposable {
             }
         }
 
-        layer.Present(g);
+        if (directPixels != null) {
+            if (firstPeek) layer.BlitTo(directPixels, w, h);
+            else layer.BlitOverTo(directPixels, w, h);
+        } else if (g != null) {
+            layer.Present(g);
+        }
     }
 }

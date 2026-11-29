@@ -13,6 +13,7 @@ internal struct WormholeTarget {
     public int Color, Seed;
     public int BudgetLevel;
     public ParticleSprite ContentSprite;
+    public Rectangle ContentBounds;
     public float ContentOpacity;
 }
 
@@ -160,6 +161,41 @@ internal sealed class WormholeOverlay : NativeWindow, IDisposable {
         });
     }
 
+    static uint Dim(uint c, uint k) {
+        return (((c & 0xff00ff) * k >> 8) & 0xff00ff) | ((((c >> 8) & 0xff00ff) * k) & 0xff00ff00);
+    }
+
+    static unsafe void BlitSprite1to1(ParticleSprite sprite, Rectangle bounds, Rectangle world, uint* dstPixels, int dstW, int dstH, bool overwrite) {
+        if (sprite == null || bounds.IsEmpty) return;
+        int validW = Math.Min(sprite.w, bounds.Width);
+        int validH = Math.Min(sprite.h, bounds.Height);
+        int ox = bounds.X - world.X, oy = bounds.Y - world.Y;
+        int sx0 = Math.Max(0, -ox), sy0 = Math.Max(0, -oy);
+        int sx1 = Math.Min(validW, dstW - ox), sy1 = Math.Min(validH, dstH - oy);
+        if (sx0 >= sx1 || sy0 >= sy1) return;
+        int sw = sprite.w;
+        int copyCols = sx1 - sx0;
+        long copyBytes = (long)copyCols * 4L;
+        fixed (uint* src = sprite.data) {
+            if (overwrite) {
+                for (int sy = sy0; sy < sy1; sy++) {
+                    Buffer.MemoryCopy(src + sy * sw + sx0, dstPixels + (oy + sy) * dstW + ox + sx0, copyBytes, copyBytes);
+                }
+                return;
+            }
+            for (int sy = sy0; sy < sy1; sy++) {
+                uint* sRow = src + sy * sw;
+                uint* dRow = dstPixels + (oy + sy) * dstW + ox;
+                for (int sx = sx0; sx < sx1; sx++) {
+                    uint pix = sRow[sx];
+                    if (pix == 0) continue;
+                    uint a = pix >> 24;
+                    dRow[sx] = a == 255 || dRow[sx] == 0 ? pix : pix + Dim(dRow[sx], 256 - a);
+                }
+            }
+        }
+    }
+
     public void Render(IList<WormholeTarget> targets, double nowMs) {
         if (targets == null || targets.Count == 0) { Hide(); return; }
 
@@ -240,14 +276,12 @@ internal sealed class WormholeOverlay : NativeWindow, IDisposable {
         if (targets.Count > 2) budgetRate *= 2.1f / targets.Count;
         float timeSec = (float)(nowMs * .001);
 
-        // Pass 1: Optional synchronized portal interior content (keyboard screen disc) underneath all rings & arcs.
+        bool hasNativeContent = false;
         for (int idx = 0; idx < targets.Count; idx++) {
             var t = targets[idx];
-            if (t.Viewport.IsEmpty || t.Fade <= .02f) continue;
-            if (t.ContentSprite != null && t.ContentOpacity > .03f) {
-                var center = new PointF(t.Viewport.X + t.Viewport.Width * .5f, t.Viewport.Y + t.Viewport.Height * .5f);
-                int op = Math.Min(255, Math.Max(0, (int)(t.ContentOpacity * 255f)));
-                layer.Stamp(t.ContentSprite, center.X, center.Y, t.Viewport.Width * 1.01f, t.Viewport.Height * 1.01f, 0f, op);
+            if (!t.Viewport.IsEmpty && t.Fade > .02f && t.ContentSprite != null && !t.ContentBounds.IsEmpty && t.ContentOpacity > .03f) {
+                hasNativeContent = true;
+                break;
             }
         }
 
@@ -456,7 +490,24 @@ internal sealed class WormholeOverlay : NativeWindow, IDisposable {
         }
 
         unsafe {
-            layer.BlitTo((uint*)buffer.pixels, bufSize.Width, bufSize.Height);
+            uint* dst = (uint*)buffer.pixels;
+            if (hasNativeContent) {
+                int total = bufSize.Width * bufSize.Height;
+                ulong* p64 = (ulong*)dst;
+                int pairs = total >> 1;
+                for (int i = 0; i < pairs; i++) p64[i] = 0;
+                if ((total & 1) != 0) dst[total - 1] = 0;
+                bool firstContent = true;
+                for (int idx = 0; idx < targets.Count; idx++) {
+                    var t = targets[idx];
+                    if (t.Viewport.IsEmpty || t.Fade <= .02f || t.ContentSprite == null || t.ContentBounds.IsEmpty || t.ContentOpacity <= .03f) continue;
+                    BlitSprite1to1(t.ContentSprite, t.ContentBounds, world, dst, bufSize.Width, bufSize.Height, firstContent);
+                    firstContent = false;
+                }
+                layer.BlitOverTo(dst, bufSize.Width, bufSize.Height);
+            } else {
+                layer.BlitTo(dst, bufSize.Width, bufSize.Height);
+            }
         }
 
         if (!Headless) {
