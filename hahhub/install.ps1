@@ -99,7 +99,21 @@ function New-StudioShortcut($folder,$previousName,$arguments){
     }
 }
 New-StudioShortcut ([Environment]::GetFolderPath('DesktopDirectory')) 'HAHHAN 交互工坊.lnk' ''
-New-StudioShortcut ([Environment]::GetFolderPath('Startup')) 'HAHHAN 碎屏交互层.lnk' '--tray'
+$data=Split-Path -Parent $app
+$startupPref=Join-Path $data 'startup.txt'
+$enableStartup=!(Test-Path -LiteralPath $startupPref) -or ((Get-Content -Raw -LiteralPath $startupPref).Trim() -ne '0')
+$runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if(!(Test-Path $runKey)){New-Item -Path $runKey -Force | Out-Null}
+if($enableStartup){
+    Set-ItemProperty -Path $runKey -Name 'hahhub' -Value "`"$exe`" --tray"
+}else{
+    Remove-ItemProperty -Path $runKey -Name 'hahhub' -ErrorAction SilentlyContinue
+}
+$startupDir=[Environment]::GetFolderPath('Startup')
+foreach($oldLink in 'hahhub.lnk','HAHHAN 碎屏交互层.lnk'){
+    $p=Join-Path $startupDir $oldLink
+    if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue}
+}
 Start-Process -FilePath $exe -ArgumentList '--tray' -WorkingDirectory $app -WindowStyle Hidden
 Write-Output "已安装 $app"
 

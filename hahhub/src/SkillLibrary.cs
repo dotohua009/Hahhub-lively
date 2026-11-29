@@ -14,10 +14,12 @@ internal sealed class SkillLibrary : IDisposable {
         new Entry(Tendrils.Id,"Tendrils","TendrilTile","Hold to unfurl tendrils around the keycap. Press a nearby key to attract their tips."),
         new Entry(SilkColony.Id,"Silk Colony","SilkTile","Tap to spin the first threads. Hold to weave the web and draw more spiders along the seams."),
         new Entry(VoxelFuse.Id,"Voxel Fuse","FuseTile","Press nearby keys to plant charges and trigger a chain reaction."),
+        new Entry(SlingPortal.Id,"Sling Portal","PortalTile","Tap to whip a ring of sparks. Hold to spin open a fiery portal with trailing embers."),
         new Entry(Prism.Id,"Prism","PrismTile","Hold a key to refract the background through its cap and switch facets.")
     };
     public static Entry Find(string id){return Array.Find(Entries,e=>e.id==id);}
     internal readonly VoxelFuse Fuse;
+    internal readonly SlingPortal Portal;
     readonly Prism prism;
     readonly GlitterFlow glitter;
     readonly WeatherScene fog,snow;
@@ -27,7 +29,7 @@ internal sealed class SkillLibrary : IDisposable {
         this.glass=glass;this.hole=hole;this.ink=ink;var data=glass.data;
         fog=new WeatherScene(data,false);snow=new WeatherScene(data,true);
         glitter=new GlitterFlow(data);
-        Fuse=new VoxelFuse(data);prism=new Prism(data);
+        Fuse=new VoxelFuse(data);Portal=new SlingPortal(data);prism=new Prism(data);
         frost=new FrostLance(data);tendrils=new Tendrils(data);colony=new SilkColony(data);
     }
     public IKeyEffect Select(string id){
@@ -35,15 +37,16 @@ internal sealed class SkillLibrary : IDisposable {
             case GlitterFlow.Id:return glitter;
             case WeatherScene.FogId:return fog;case WeatherScene.SnowId:return snow;
             case FrostLance.Id:return frost;case Tendrils.Id:return tendrils;case SilkColony.Id:return colony;
-            case VoxelFuse.Id:return Fuse;case Prism.Id:return prism;
+            case VoxelFuse.Id:return Fuse;case SlingPortal.Id:return Portal;case Prism.Id:return prism;
             case BlackHole.Id:return hole;case InkSplash.Id:return ink;default:return glass;
         }
     }
     public void Configure(SkillOptions settings){
         fog.tuning=settings.fog;snow.tuning=settings.snow;
         Fuse.fuseMs=settings.fuseMs;
+        Portal.color=settings.portalColor;Portal.tuning=settings.portal.Copy();
         tendrils.color=settings.tendrilColor;tendrils.rainbow=settings.rainbow;colony.color=settings.spiderColor;
         ink.enhanced=settings.inkEnhanced;hole.enhanced=settings.holeEnhanced;
     }
-    public void Dispose(){glitter.Dispose();fog.Dispose();snow.Dispose();Fuse.Dispose();prism.Dispose();frost.Dispose();colony.Dispose();tendrils.Dispose();}
+    public void Dispose(){glitter.Dispose();fog.Dispose();snow.Dispose();Fuse.Dispose();Portal.Dispose();prism.Dispose();frost.Dispose();colony.Dispose();tendrils.Dispose();}
 }

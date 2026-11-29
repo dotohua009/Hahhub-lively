@@ -22,6 +22,7 @@ internal sealed partial class Studio
     public readonly Window window;
     readonly Glass glass=new Glass();
     readonly SkillLibrary library;SkillOptions options;
+    readonly WormholeOverlay previewWormhole=new WormholeOverlay();
     readonly BlackHole hole;readonly InkSplash ink;string selectedId=Project.Id;IKeyEffect effect;bool selecting,holeDirty,inkDirty;
     readonly DispatcherTimer preview=new DispatcherTimer(),status=new DispatcherTimer();
     int fps;
@@ -33,7 +34,7 @@ internal sealed partial class Studio
     string pendingId;
     string videoTargetId;
     VideoWindow video;
-    bool updatingSupport;
+    bool updatingSupport,updatingStartup,hostActive;
     WindowState restoreState=WindowState.Normal;
     bool exiting,checking,installing;
     Updates available;
@@ -52,15 +53,17 @@ internal sealed partial class Studio
         using(var f=File.OpenRead(Path.Combine(Project.Base,"Studio.xaml")))window=(Window)XamlReader.Load(f);
         UiText.Load();
         UiText.Apply(window);
-        window.ShowInTaskbar=false;
+        window.ShowInTaskbar=true;
         window.Icon=BitmapFrame.Create(new Uri(Path.Combine(Project.Base,"studio.ico")));
         new StudioFrame(window);
         SetBoardBackdrop();
         Get<ImageView>("Tile").Source=ImageFile(Path.Combine(Project.Pack(),"thumbnail.jpg"));
         Get<ImageView>("HoleImage").Source=ImageFile(Path.Combine(Project.Base,"effects",BlackHole.Id,"thumbnail.jpg"));
         Get<ImageView>("InkImage").Source=ImageFile(Path.Combine(Project.Base,"effects",InkSplash.Id,"thumbnail.jpg"));
-        foreach(var item in new[]{new[]{"FrostImage","frost"},new[]{"TendrilImage","tendrils"},new[]{"SilkImage","silk"},new[]{"FuseImage","fuse"},new[]{"PrismImage","prism"},new[]{"FogImage","fog"},new[]{"SnowImage","snow"},new[]{"GlitterImage","glitter"}})
-            Get<ImageView>(item[0]).Source=ImageFile(Path.Combine(Project.Base,"effects","hahhub-materials","thumbnails",item[1]+".jpg"));
+        foreach(var item in new[]{new[]{"FrostImage","frost"},new[]{"TendrilImage","tendrils"},new[]{"SilkImage","silk"},new[]{"FuseImage","fuse"},new[]{"PortalImage","portal"},new[]{"PrismImage","prism"},new[]{"FogImage","fog"},new[]{"SnowImage","snow"},new[]{"GlitterImage","glitter"}}){
+            string thumb=Path.Combine(Project.Base,"effects","hahhub-materials","thumbnails",item[1]+".jpg");
+            if(File.Exists(thumb))Get<ImageView>(item[0]).Source=ImageFile(thumb);
+        }
         glass.rimColor=Project.RimColor(false);hole.rimColor=Project.RimColor(true);
         InitPalette();InitAlignment();
         ink.tuning=InkTuning.Read();Get<Slider>("Spray").Value=ink.tuning.spread;Get<Slider>("Dry").Value=ink.tuning.recovery;
@@ -88,7 +91,7 @@ internal sealed partial class Studio
             if(!fuseDelay.IsMouseCaptureWithin)SaveFuseDelay();
         };
         fuseDelay.AddHandler(Mouse.LostMouseCaptureEvent,new MouseEventHandler(delegate{SaveFuseDelay();}),true);
-        InitCategories();InitWeather();
+        InitCategories();InitWeather();InitPortal();
         ShowEffect(Project.ReadChoice().Effect);
         foreach(var entry in SkillLibrary.Entries)Get<RadioButton>(entry.tile).Checked+=delegate{
             if(selecting)return;
@@ -119,6 +122,8 @@ internal sealed partial class Studio
         Get<System.Windows.Controls.Primitives.ToggleButton>("CursorBoundary").Click+=delegate{
             try{
                 var saved=Project.ReadChoice();var screens=Choices(saved);
+            hostActive=saved.Enabled&&Program.HostRunning();
+            if(hostActive)previewWormhole.Hide();
                 var pick=screens.FirstOrDefault(d=>Same(d.Id,pendingId??saved.Id));
                 if(pick!=null&&Same(pick.Id,boundaryId)&&KeyboardScreen.Eligible(pick,screens)){
                     bool block=Get<System.Windows.Controls.Primitives.ToggleButton>("CursorBoundary").IsChecked==true;
@@ -179,6 +184,13 @@ internal sealed partial class Studio
             catch(Exception e){Refresh();Get<TextBlock>("WallpaperSupportState").Text=e.Message;}
         };
         support.Checked+=saveSupport;support.Unchecked+=saveSupport;
+        var startupBox=Get<CheckBox>("LaunchAtStartup");
+        RoutedEventHandler saveStartup=delegate{
+            if(updatingStartup)return;
+            try{Startup.SetEnabled(startupBox.IsChecked==true);Refresh();}
+            catch(Exception e){Refresh();Get<TextBlock>("StartupState").Text=e.Message;}
+        };
+        startupBox.Checked+=saveStartup;startupBox.Unchecked+=saveStartup;
         Get<Button>("BackToEffect").Click+=delegate{ShowPage(videoTile.IsChecked==true?"VideoView":"EffectView");};
         foreach(var entry in SkillLibrary.Entries)Get<RadioButton>(entry.tile).Click+=delegate{
             if(!Get<Grid>("EffectView").IsVisible)ShowPage("EffectView");
@@ -198,9 +210,9 @@ internal sealed partial class Studio
         hero.LostMouseCapture+=delegate{if(mouseKey!=null){ReleasePreview(mouseKey);mouseKey=null;}};
         hero.KeyDown+=delegate(object sender,KeyEventArgs e){if(e.IsRepeat||e.Key==Key.Tab)return;var k=PreviewKey(e);if(k!=null){TestHit(k);e.Handled=true;}};
         hero.KeyUp+=delegate(object sender,KeyEventArgs e){var k=PreviewKey(e);if(k!=null){ReleasePreview(k);e.Handled=true;}};
-        hero.LostKeyboardFocus+=delegate{effect.Clear();};
+        hero.LostKeyboardFocus+=delegate{effect.Clear();previewWormhole.Hide();};
         preview.Tick+=delegate{PreviewFrame();};status.Interval=TimeSpan.FromSeconds(2);status.Tick+=delegate{Refresh();};
-        window.Loaded+=delegate{Refresh();status.Start();};window.Closed+=delegate{preview.Stop();status.Stop();if(video!=null)video.Close();library.Dispose();glass.Dispose();hole.Dispose();ink.Clear();if(previewCover!=null)previewCover.Dispose();if(boardBackdrop!=null)boardBackdrop.Dispose();if(previewPixels!=null)previewPixels.Dispose();};
+        window.Loaded+=delegate{Refresh();status.Start();};window.Closed+=delegate{preview.Stop();status.Stop();previewWormhole.Dispose();if(video!=null)video.Close();library.Dispose();glass.Dispose();hole.Dispose();ink.Clear();if(previewCover!=null)previewCover.Dispose();if(boardBackdrop!=null)boardBackdrop.Dispose();if(previewPixels!=null)previewPixels.Dispose();};
         UpdateTuning();UpdateRate();Note(UiText.T("Effects appear on the selected display."));
     }
     public void OpenPanel(){
@@ -223,13 +235,14 @@ internal sealed partial class Studio
                 if(!exiting){e.Cancel=true;window.Dispatcher.BeginInvoke((Action)window.Hide);}
             };
             window.StateChanged+=delegate{
-                if(window.WindowState==WindowState.Minimized)window.Hide();else restoreState=window.WindowState;
+                if(window.WindowState!=WindowState.Minimized)restoreState=window.WindowState;
             };
             window.IsVisibleChanged+=delegate{
                 if(window.IsVisible){Refresh();status.Start();}
-                else{status.Stop();preview.Stop();effect.Clear();Get<ImageView>("LivePreview").Source=null;}
+                else{status.Stop();preview.Stop();previewWormhole.Hide();effect.Clear();Get<ImageView>("LivePreview").Source=null;}
             };
             tray.Visible=true;
+            try{Startup.Sync();}catch(Exception){}
             if(Project.ReadChoice().Enabled)Program.EnsureHost();
             if(!background)OpenPanel();
             Guid token;
@@ -311,7 +324,7 @@ internal sealed partial class Studio
     }
     string EffectName{get{return SkillLibrary.Find(selectedId).title;}}
     bool BodyColor{get{return selectedId==Tendrils.Id||selectedId==SilkColony.Id;}}
-    int SelectedColor{get{return selectedId==Tendrils.Id?options.tendrilColor:selectedId==SilkColony.Id?options.spiderColor:effect==hole?hole.rimColor:glass.rimColor;}}
+    int SelectedColor{get{return selectedId==Tendrils.Id?options.tendrilColor:selectedId==SilkColony.Id?options.spiderColor:selectedId==SlingPortal.Id?options.portalColor:effect==hole?hole.rimColor:glass.rimColor;}}
     void UpdateSkillLabels(){
         var entry=SkillLibrary.Find(selectedId);Get<TextBlock>("EffectTitle").Text=UiText.T(entry.title);
         Get<TextBlock>("SkillHint").Text=entry.hint==""?"":UiText.T(entry.hint);
@@ -329,7 +342,7 @@ internal sealed partial class Studio
         try{
             bool useHole=id==BlackHole.Id,useInk=id==InkSplash.Id;
             var entry=SkillLibrary.Find(id)??SkillLibrary.Entries[0];selectedId=entry.id;
-            preview.Stop();effect.Clear();effect=library.Select(selectedId);if(fps>0)effect.Budget.SetRate(fps);
+            preview.Stop();previewWormhole.Hide();effect.Clear();effect=library.Select(selectedId);if(fps>0)effect.Budget.SetRate(fps);
             Get<ImageView>("LivePreview").Source=null;UpdateSkillLabels();
             var tile=Get<RadioButton>(entry.tile);tile.IsChecked=true;
             foreach(RadioButton tab in Get<Panel>("CategoryTabs").Children)
@@ -337,10 +350,11 @@ internal sealed partial class Studio
             Get<StackPanel>("GlassPanel").Visibility=effect==glass?Visibility.Visible:Visibility.Collapsed;
             Get<StackPanel>("HolePanel").Visibility=useHole?Visibility.Visible:Visibility.Collapsed;
             ShowWeatherControls();
+            ShowPortalControls();
             Get<StackPanel>("FusePanel").Visibility=selectedId==VoxelFuse.Id?Visibility.Visible:Visibility.Collapsed;
             Get<StackPanel>("InkPanel").Visibility=useInk?Visibility.Visible:Visibility.Collapsed;
-            Get<Grid>("RimRow").Visibility=effect==glass||useHole||BodyColor?Visibility.Visible:Visibility.Collapsed;
-            Get<StackPanel>("SkillPanel").Visibility=entry.hint==""?Visibility.Collapsed:Visibility.Visible;
+            Get<Grid>("RimRow").Visibility=effect==glass||useHole||BodyColor||selectedId==SlingPortal.Id?Visibility.Visible:Visibility.Collapsed;
+            Get<StackPanel>("SkillPanel").Visibility=entry.hint==""||selectedId==SlingPortal.Id?Visibility.Collapsed:Visibility.Visible;
             var toggle=Get<CheckBox>("Enhanced");toggle.Visibility=useInk||useHole?Visibility.Visible:Visibility.Collapsed;
             toggle.IsChecked=useHole?options.holeEnhanced:options.inkEnhanced;
             var spectrum=Get<CheckBox>("Spectrum");spectrum.Visibility=selectedId==Tendrils.Id?Visibility.Visible:Visibility.Collapsed;spectrum.IsChecked=options.rainbow;
@@ -367,8 +381,88 @@ internal sealed partial class Studio
     void UpdateInkLabels(){
         Get<TextBlock>("SprayNum").Text=ink.tuning.spread+"%";Get<TextBlock>("DryNum").Text=(ink.tuning.recovery/1000.0).ToString("0.0")+" s";
     }
+    readonly string[] portalSliders={"PortalSpeed","PortalSize","PortalSparks","PortalRunes"};
+    void InitPortal(){
+        foreach(var name in portalSliders){
+            var slider=Get<Slider>(name);
+            slider.ValueChanged+=delegate{
+                if(selecting||effect!=library.Portal)return;
+                library.Portal.tuning=ReadPortalControls();
+                PortalLabels(library.Portal.tuning);
+                Note(UiText.T("Preview updated."));
+                if(!slider.IsMouseCaptureWithin)SavePortal();
+            };
+            slider.AddHandler(Mouse.LostMouseCaptureEvent,new MouseEventHandler(delegate{if(!selecting&&effect==library.Portal)SavePortal();}),true);
+        }
+        var peekBox=Get<CheckBox>("PortalPeekScreen");
+        var wormBox=Get<CheckBox>("PortalWormhole");
+        var randBox=Get<CheckBox>("PortalRandomLocation");
+        var syncBox=Get<CheckBox>("PortalSyncContent");
+        var deskBox=Get<CheckBox>("PortalDesktopOnly");
+        RoutedEventHandler portalToggle=delegate{
+            if(selecting||effect!=library.Portal)return;
+            bool peek=peekBox.IsChecked==true;
+            bool worm=wormBox.IsChecked==true;
+            randBox.IsEnabled=peek||worm;
+            syncBox.IsEnabled=worm;
+            deskBox.IsEnabled=worm;
+            library.Portal.tuning=ReadPortalControls();
+            if(!library.Portal.tuning.wormholeOverlay)previewWormhole.Hide();
+            SavePortal();
+        };
+        peekBox.Click+=portalToggle;wormBox.Click+=portalToggle;randBox.Click+=portalToggle;syncBox.Click+=portalToggle;deskBox.Click+=portalToggle;
+    }
+    void ShowPortalControls(){
+        bool active=selectedId==SlingPortal.Id;
+        Get<StackPanel>("PortalPanel").Visibility=active?Visibility.Visible:Visibility.Collapsed;
+        if(!active)return;
+        var s=library.Portal.tuning;
+        Get<Slider>("PortalSpeed").Value=s.speed;Get<Slider>("PortalSize").Value=s.size;
+        Get<Slider>("PortalSparks").Value=s.sparks;Get<Slider>("PortalRunes").Value=s.runes;
+        Get<CheckBox>("PortalPeekScreen").IsChecked=s.peekScreen;
+        var wormBox=Get<CheckBox>("PortalWormhole");
+        wormBox.IsChecked=s.wormholeOverlay;wormBox.IsEnabled=true;
+        var randBox=Get<CheckBox>("PortalRandomLocation");
+        randBox.IsChecked=s.randomLocation;randBox.IsEnabled=s.peekScreen||s.wormholeOverlay;
+        var syncBox=Get<CheckBox>("PortalSyncContent");
+        syncBox.IsChecked=s.syncWormholeContent;syncBox.IsEnabled=s.wormholeOverlay;
+        var deskBox=Get<CheckBox>("PortalDesktopOnly");
+        deskBox.IsChecked=s.wormholeDesktopOnly;deskBox.IsEnabled=s.wormholeOverlay;
+        PortalLabels(s);
+    }
+    void PortalLabels(PortalTuning s){
+        Get<TextBlock>("PortalSpeedValue").Text=s.speed+"%";Get<TextBlock>("PortalSizeValue").Text=s.size+"%";
+        Get<TextBlock>("PortalSparksValue").Text=s.sparks+"%";Get<TextBlock>("PortalRunesValue").Text=s.runes+"%";
+    }
+    PortalTuning ReadPortalControls(){
+        return new PortalTuning{
+            speed=(int)Math.Round(Get<Slider>("PortalSpeed").Value),
+            size=(int)Math.Round(Get<Slider>("PortalSize").Value),
+            sparks=(int)Math.Round(Get<Slider>("PortalSparks").Value),
+            runes=(int)Math.Round(Get<Slider>("PortalRunes").Value),
+            peekScreen=Get<CheckBox>("PortalPeekScreen").IsChecked==true,
+            wormholeOverlay=Get<CheckBox>("PortalWormhole").IsChecked==true,
+            randomLocation=Get<CheckBox>("PortalRandomLocation").IsChecked==true,
+            syncWormholeContent=Get<CheckBox>("PortalSyncContent").IsChecked==true,
+            wormholeDesktopOnly=Get<CheckBox>("PortalDesktopOnly").IsChecked==true
+        };
+    }
+    void SavePortal(){
+        if(effect!=library.Portal)return;
+        try{
+            var next=SkillOptions.Read();var s=ReadPortalControls();s.Clamp();
+            var saved=next.portal;
+            if(s.speed==saved.speed&&s.size==saved.size&&s.sparks==saved.sparks&&s.runes==saved.runes
+               &&s.peekScreen==saved.peekScreen&&s.wormholeOverlay==saved.wormholeOverlay
+               &&s.randomLocation==saved.randomLocation&&s.syncWormholeContent==saved.syncWormholeContent
+               &&s.wormholeDesktopOnly==saved.wormholeDesktopOnly)return;
+            next.portal=s;next.Save();options=next;library.Configure(next);Host.NotifySettings();
+            Note(UiText.T("Settings saved."));
+        }catch(Exception error){library.Configure(options);ShowEffect(selectedId);Note(error.Message);}
+    }
     void SaveSettings(){
         if(effect is WeatherScene){SaveWeather();return;}
+        if(effect==library.Portal){SavePortal();return;}
         if(effect==library.Fuse){SaveFuseDelay();return;}
         if(effect==hole){Project.Atomic(Project.HolePowerPath,hole.power.ToString());holeDirty=false;}
         else if(effect==ink){ink.tuning.Save();inkDirty=false;}
@@ -405,7 +499,7 @@ internal sealed partial class Studio
         var target=Get<ImageView>("LivePreview");var hero=Get<Grid>("Hero");double fit=Math.Min(1,Math.Min(hero.ActualWidth/boardWorld.Width,hero.ActualHeight/boardWorld.Height));
         int w=Math.Max(1,(int)(1920*fit)),h=Math.Max(1,(int)(720*fit));
         var skill=effect as SkillScene;if(skill!=null)skill.RenderWorld=boardWorld;
-        if(effect.Bounds(w,h).IsEmpty&&(skill==null||!skill.Active)){preview.Stop();target.Source=null;return;}
+        if(effect.Bounds(w,h).IsEmpty&&(skill==null||!skill.Active)){preview.Stop();previewWormhole.Hide();target.Source=null;return;}
         if(previewCover==null||previewCover.Width!=w||previewCover.Height!=h){
             if(previewCover!=null)previewCover.Dispose();
             using(var crop=boardBackdrop.Clone(new Rectangle(-boardWorld.X,-boardWorld.Y,1920,720),boardBackdrop.PixelFormat))previewCover=new Bitmap(crop,w,h);
@@ -425,6 +519,9 @@ internal sealed partial class Studio
         try{previewImage.WritePixels(new Int32Rect(0,0,pw,ph),bits.Scan0,bits.Stride*ph,bits.Stride);}
         finally{previewPixels.UnlockBits(bits);}
         if(target.Source!=previewImage)target.Source=previewImage;
+        if(effect==library.Portal&&window.IsVisible&&!hostActive)
+            previewWormhole.Render(library.Portal.ActiveWormholes(new System.Windows.Interop.WindowInteropHelper(window).Handle),library.Portal.CurrentTimeMs);
+        else previewWormhole.Hide();
         double workMs=previewClock.Elapsed.TotalMilliseconds-started;
         effect.Budget.Observe(workMs);
         var interval=TimeSpan.FromMilliseconds(Math.Ceiling(Math.Max(1000.0/Math.Max(1,fps),workMs+effect.Budget.RestAfter(workMs))));
@@ -463,6 +560,8 @@ internal sealed partial class Studio
     void Refresh(){
         try{
             var saved=Project.ReadChoice();var screens=Choices(saved);
+            hostActive=saved.Enabled&&Program.HostRunning();
+            if(hostActive)previewWormhole.Hide();
             if(guide!=null&&!screens.Any(d=>d.Usable&&Same(d.Id,guide.target.Id)&&d.Bounds==guide.target.Bounds))CloseEditor();
             var videoTarget=screens.FirstOrDefault(x=>Same(x.Id,videoTargetId??saved.Id));
             Get<Button>("VideoTarget").Content=(videoTarget==null?UiText.T("Select display"):videoTarget.ToString())+"  ▾";
@@ -473,11 +572,18 @@ internal sealed partial class Studio
             var support=Get<CheckBox>("WallpaperSupport");
             updatingSupport=true;
             try{support.IsEnabled=!casting;support.IsChecked=preferred&&!casting;}finally{updatingSupport=false;}
+            bool autostart=Startup.Enabled;
+            var startupBox=Get<CheckBox>("LaunchAtStartup");
+            updatingStartup=true;
+            try{startupBox.IsChecked=autostart;}finally{updatingStartup=false;}
+            Get<TextBlock>("StartupState").Text=UiText.T(autostart?"Start hahhub in the system tray when you sign in to Windows.":"Autostart is off. Open hahhub manually after signing in.");
             Get<TextBlock>("WallpaperSupportState").Text=casting?
                 string.Format(preferred?UiText.T("Wallpaper sampling will resume when casting stops on {0}."):UiText.T("Wallpaper sampling will stay off after casting on {0}."),castingTarget.DisplayName):
                 preferred?UiText.T("Effects sample the live wallpaper. Casting temporarily switches the source to video."):UiText.T("Wallpaper sampling is off.");
             var live=screens.FirstOrDefault(x=>Same(x.Id,saved.Id));
             var pick=screens.FirstOrDefault(x=>Same(x.Id,pendingId??saved.Id));
+            library.Portal.excludeDisplayId=pick==null?saved.Id:pick.Id;
+            library.Portal.keyboardScreenBounds=pick!=null&&pick.Usable?pick.Bounds:Rectangle.Empty;
             UpdateBoundaryButton(pick,screens);
             if(glass.geometry.Sync(castingTarget!=null?castingTarget.Id:pick==null?null:pick.Id)){effect.Clear();Get<ImageView>("LivePreview").Source=null;SetBoardBackdrop();}
             bool current=pick!=null&&Same(pick.Id,saved.Id);

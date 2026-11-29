@@ -37,6 +37,19 @@ internal static class FullKeyboardDemos {
             if(f==427||f==462)Action(fx,glass,"KeyH",f==427);
             return;
         }
+        if(name=="portal"){
+            // Tap D for a quick sling-ring whip, hold H to spin open a large portal, then chain F-G-J-L.
+            if(f==14)Action(fx,glass,"KeyD",true);
+            if(f==32)Action(fx,glass,"KeyD",false);
+            if(f==78)Action(fx,glass,"KeyH",true);
+            if(f==228)Action(fx,glass,"KeyH",false);
+            if(f==252)Action(fx,glass,"KeyF",true);
+            if(f==266)Action(fx,glass,"KeyG",true);
+            if(f==282)Action(fx,glass,"KeyJ",true);
+            if(f==304)Action(fx,glass,"KeyL",true);
+            if(f==404){foreach(var k in new[]{"KeyF","KeyG","KeyJ","KeyL"})Action(fx,glass,k,false);}
+            return;
+        }
         string key="KeyH";
         if(f==16||f==218)Action(fx,glass,key,true);
         if(f==112||f==396)Action(fx,glass,key,false);
@@ -120,6 +133,7 @@ internal static class FullKeyboardDemos {
             Variants(glitter,glass,"glitter");Variants(fracture,glass,"fracture");Variants(hole,glass,"hole");Variants(new InkSplash(glass.data,Clock),glass,"ink");
             Variants(new FrostLance(glass.data,Clock),glass,"frost");Variants(tentacles,glass,"tendrils");Variants(spiders,glass,"silk");
             Variants(new Prism(glass.data,Clock),glass,"prism");Variants(new VoxelFuse(glass.data,Clock),glass,"fuse");
+            using(var portal=new SlingPortal(glass.data,Clock))Variants(portal,glass,"portal");
         }
     }
     public static void Profile(Glass glass){
@@ -147,11 +161,11 @@ internal static class FullKeyboardDemos {
         using(var bg=Graphics.FromImage(background)){
             // Position a highlight from the shared wallpaper across the active switch.
             bg.DrawImage(photo,new Rectangle(0,0,W,H));
-            string[] names={"frost","tendrils","silk","fuse","prism","fog","snow","glitter"};
+            string[] names={"frost","tendrils","silk","fuse","portal","prism","fog","snow","glitter"};
             IKeyEffect[] fx={new FrostLance(glass.data,Clock),new Tendrils(glass.data,Clock){rainbow=true},
-                new SilkColony(glass.data,Clock),new VoxelFuse(glass.data,Clock),new Prism(glass.data,Clock),new WeatherScene(glass.data,false,Clock),new WeatherScene(glass.data,true,Clock),new GlitterFlow(glass.data,Clock)};
-            int[] times={3200,1450,5600,1333,630,1744,2624,1040};
-            int[] widths={188,274,127,259,123,170,154,255};
+                new SilkColony(glass.data,Clock),new VoxelFuse(glass.data,Clock),new SlingPortal(glass.data,Clock),new Prism(glass.data,Clock),new WeatherScene(glass.data,false,Clock),new WeatherScene(glass.data,true,Clock),new GlitterFlow(glass.data,Clock)};
+            int[] times={3200,1450,5600,1333,1280,630,1744,2624,1040};
+            int[] widths={188,274,127,259,298,123,170,154,255};
             for(int n=0;n<fx.Length;n++)using((IDisposable)fx[n])
             using(var result=new Bitmap(W,H,PixelFormat.Format32bppPArgb))
             using(var g=Graphics.FromImage(result)){
@@ -198,8 +212,8 @@ internal static class FullKeyboardDemos {
         using(var tendrils=new Tendrils(glass.data,Clock))
         using(var silk=new SilkColony(glass.data,Clock))
         using(var glitter=new GlitterFlow(glass.data,Clock)){
-            var results=new List<object>();var names=new[]{"frost","tendrils","silk","prism","fuse","glitter"};
-            var effects=new IKeyEffect[]{new FrostLance(glass.data,Clock),tendrils,silk,new Prism(glass.data,Clock),new VoxelFuse(glass.data,Clock),glitter};
+            var results=new List<object>();var names=new[]{"frost","tendrils","silk","prism","fuse","portal","glitter"};
+            var effects=new IKeyEffect[]{new FrostLance(glass.data,Clock),tendrils,silk,new Prism(glass.data,Clock),new VoxelFuse(glass.data,Clock),new SlingPortal(glass.data,Clock),glitter};
             for(int i=0;i<names.Length;i++)if(only==null||only==names[i])results.Add(Movie(names[i],effects[i],glass,stage,world,directory));
             File.WriteAllText(Path.Combine(directory,only==null?"frames.json":only+"-frames.json"),Project.Json.Serialize(results));
         }
@@ -241,6 +255,7 @@ internal static class FullKeyboardDemos {
                 layer.Flush(FlushIntention.Sync);timer.Stop();
                 if(!area.IsEmpty)times.Add(timer.Elapsed.TotalMilliseconds);
                 if(scene is VoxelFuse)maximum=Math.Max(maximum,((VoxelFuse)scene).ParticleCount);
+                if(scene is SlingPortal)maximum=Math.Max(maximum,((SlingPortal)scene).SparkCount);
                 if(scene is SilkColony)maximum=Math.Max(maximum,((SilkColony)scene).Population);
                 if(wholeBoard){
                     painter.DrawImage(stage,snapshot);painter.DrawImage(src,desk);painter.DrawImage(overlay,snapshot);
@@ -253,7 +268,8 @@ internal static class FullKeyboardDemos {
                 }else{painter.DrawImage(src,desk);painter.DrawImage(overlay,desk);}
                 painter.Flush();
                 if(name=="fuse" && (f==58||f==319))output.Save(Path.Combine(folder,f==58?"fuse-armed.jpg":"fuse-chain.jpg"),ImageFormat.Jpeg);
-                if(f==((name=="fuse")?106:name=="silk"?812:325))output.Save(Path.Combine(folder,name+".jpg"),ImageFormat.Jpeg);
+                if(name=="portal" && (f==95||f==175||f==340))output.Save(Path.Combine(folder,"portal-"+f+".jpg"),ImageFormat.Jpeg);
+                if(f==((name=="fuse")?106:name=="silk"?812:name=="portal"?175:325))output.Save(Path.Combine(folder,name+".jpg"),ImageFormat.Jpeg);
                 var bits=output.LockBits(new Rectangle(0,0,VideoW,VideoH),ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
                 try{Marshal.Copy(bits.Scan0,bytes,0,bytes.Length);}finally{output.UnlockBits(bits);}
                 proc.StandardInput.BaseStream.Write(bytes,0,bytes.Length);

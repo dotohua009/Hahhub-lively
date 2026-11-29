@@ -165,6 +165,7 @@ internal static class SkillSceneChecks {
             show.Invoke(studio,new object[]{entry.id});
             Require(((RadioButton)studio.window.FindName(entry.tile)).IsChecked==true,entry.title+" selection");
             Require((((StackPanel)studio.window.FindName("FusePanel")).Visibility==Visibility.Visible)==(entry.id==VoxelFuse.Id),"fuse settings visibility");
+            Require((((StackPanel)studio.window.FindName("PortalPanel")).Visibility==Visibility.Visible)==(entry.id==SlingPortal.Id),"portal settings visibility");
             Require(((TextBlock)studio.window.FindName("EffectTitle")).Text==UiText.T(entry.title),"page title");
             Require((((CheckBox)studio.window.FindName("Enhanced")).Visibility==Visibility.Visible)==(entry.id==BlackHole.Id||entry.id==InkSplash.Id),"preset visibility");
         }
@@ -233,48 +234,346 @@ internal static class SkillSceneChecks {
             time=1510;scene.Bounds(1920,720);Require(scene.BurstCount==2,"neighbor must detonate before its own fuse");
         }
     }
+    sealed class FakePortalSource : IPortalScreenSource {
+        public readonly List<Output> Screens;
+        public readonly List<Rectangle> Captured = new List<Rectangle>();
+        public FakePortalSource(List<Output> screens) { Screens = screens; }
+        public IList<Output> ConnectedScreens() { return Screens; }
+        public unsafe bool CaptureExact(Rectangle screenBounds, Rectangle sourceRect, uint* destPixels) {
+            Captured.Add(sourceRect);
+            var valid = Rectangle.Intersect(screenBounds, sourceRect);
+            if (valid.IsEmpty) return false;
+            int w = sourceRect.Width, h = sourceRect.Height;
+            for (int i = 0, total = w * h; i < total; i++) destPixels[i] = 0;
+            // Distinct color per screen so we can verify real 1:1 pixel compositing inside both portals & mirrored wormholes.
+            uint color = screenBounds.Y >= 1400 ? 0xffff40a0u : (screenBounds.X < 0 ? 0xff20d050u : 0xff20a0ffu);
+            int ox = valid.X - sourceRect.X, oy = valid.Y - sourceRect.Y;
+            for (int y = 0; y < valid.Height; y++) {
+                int row = (oy + y) * w + ox;
+                for (int x = 0; x < valid.Width; x++) destPixels[row + x] = color;
+            }
+            return true;
+        }
+        public void Dispose() { }
+    }
+    static void CheckPortal(Glass glass){
+        var key=glass.scans[35];
+        using(var portal=new SlingPortal(glass.data,()=>time)){
+            time=0;portal.Strike(key);
+            time=90;var early=portal.Bounds(W,H);
+            Require(portal.Active&&!early.IsEmpty&&portal.SparkCount>0,"portal must draw and emit sparks immediately");
+            for(int i=6;i<=72;i++){time=i*1000.0/60;portal.Bounds(W,H);}
+            var open=portal.Bounds(W,H);
+            float hold1s=portal.LargestPortalRadius;
+            for(int i=73;i<=230;i++){time=i*1000.0/60;portal.Bounds(W,H);}
+            float hold4s=portal.LargestPortalRadius;
+            for(int i=231;i<=420;i++){time=i*1000.0/60;portal.Bounds(W,H);}
+            float holdFull=portal.LargestPortalRadius;
+            var keyCenter=new PointF(key.stem.X+key.stem.Width*.5f,key.stem.Y+key.stem.Height*.5f);
+            float farCorner=(float)Math.Sqrt(Math.Pow(Math.Max(keyCenter.X,W-keyCenter.X),2)+Math.Pow(Math.Max(keyCenter.Y,H-keyCenter.Y),2));
+            Require(open.Width>early.Width*1.25&&hold4s>hold1s*1.5f&&holdFull>farCorner,"continuous hold must expand until engulfing the entire keyboard screen: "+hold1s+"->"+hold4s+"->"+holdFull+" (corner "+farCorner+")");
+            portal.Release(key);
+            for(int i=0;i<20;i++){time+=16.67;portal.Bounds(W,H);}
+            Require(portal.LargestPortalRadius<holdFull*0.75f,"releasing key must shrink the portal back down");
+            for(int i=0;i<160&&portal.Active;i++){time+=16.67;portal.Bounds(W,H);}
+            Require(!portal.Active&&portal.Bounds(W,H).IsEmpty&&portal.SparkCount==0,"portal must collapse and idle after release");
+
+            // Verify ComposeDisc softens exposed bottom cut edges (no hard discontinuity) and removes orange rim tinting.
+            unsafe {
+                int s=128;
+                var rawBuf=new uint[s*s];
+                int cutY=84; // Expose a bottom cut edge inside the circle.
+                for(int y=0;y<cutY;y++) for(int x=0;x<s;x++) rawBuf[y*s+x]=0xff2090ffu;
+                var disc=new ParticleSprite(s,s);
+                fixed(uint* p=rawBuf) PortalLens.ComposeDisc(p,s,disc,0xff8a1e);
+                int midX=s/2;
+                int aInside=(int)(disc.data[(cutY-26)*s+midX]>>24);
+                int aNearCut=(int)(disc.data[(cutY-2)*s+midX]>>24);
+                int aJustOut=(int)(disc.data[(cutY+2)*s+midX]>>24);
+                int aFarOut=(int)(disc.data[(cutY+24)*s+midX]>>24);
+                Require(aInside>230&&aNearCut<aInside&&aNearCut>30&&aJustOut>10&&aJustOut<=aNearCut&&aFarOut<aJustOut,"exposed bottom cut edge must feather & blur smoothly across the border: "+aInside+","+aNearCut+","+aJustOut+","+aFarOut);
+                // Verify outer accretion band (r ~ 0.85) stays color-pure (no artificial orange tint added to pure blue).
+                uint rimPx=disc.data[(s/2)*s+(int)(s*0.91f)];
+                int rimA=(int)(rimPx>>24);
+                int rimR=(int)((rimPx>>16)&255), rimB=(int)(rimPx&255);
+                Require(rimA>200&&rimB>rimR*3,"accretion rim must not add an artificial orange color band between content and sparks");
+            }
+
+            // Verify DesktopImeGuard suppresses printable/IME keys only on plain desktop wallpaper focus.
+            Require(DesktopImeGuard.ShouldSuppress(true,false,0x41,false),"suppress letter A on desktop wallpaper");
+            Require(DesktopImeGuard.ShouldSuppress(true,false,0x20,false),"suppress Space on desktop wallpaper");
+            Require(DesktopImeGuard.ShouldSuppress(true,false,0xE5,false),"suppress IME process key on desktop wallpaper");
+            Require(!DesktopImeGuard.ShouldSuppress(false,false,0x41,false),"never suppress in normal apps");
+            Require(!DesktopImeGuard.ShouldSuppress(true,true,0x41,false),"never suppress while renaming desktop icon");
+            Require(!DesktopImeGuard.ShouldSuppress(true,false,0x41,true),"never suppress Ctrl/Alt/Win shortcuts");
+            Require(!DesktopImeGuard.ShouldSuppress(true,false,0x0D,false)&&!DesktopImeGuard.ShouldSuppress(true,false,0x74,false)&&!DesktopImeGuard.ShouldSuppress(true,false,0x2E,false),"keep Enter, F5 and Delete working on desktop");
+
+            // Verify PortalTuning adjusts portal radius and footprint cleanly.
+            portal.tuning=new PortalTuning{speed=150,size=65,sparks=70,runes=0};
+            time+=5000;double t0=time;portal.Strike(key);
+            for(int i=1;i<=60;i++){time=t0+i*1000.0/60;portal.Bounds(W,H);}
+            var compact=portal.Bounds(W,H);float compactR=portal.LargestPortalRadius;
+            portal.Clear();
+            portal.tuning=new PortalTuning{speed=150,size=165,sparks=150,runes=140};
+            time+=5000;t0=time;portal.Strike(key);
+            for(int i=1;i<=60;i++){time=t0+i*1000.0/60;portal.Bounds(W,H);}
+            var wide=portal.Bounds(W,H);float wideR=portal.LargestPortalRadius;
+            Require(wideR>compactR*2.0f&&wide.Width>compact.Width,"portal size tuning must expand portal radius and bounds: "+compactR+"->"+wideR+", "+compact.Width+"->"+wide.Width);
+            using(var canvas=new Bitmap(W,H,PixelFormat.Format32bppPArgb))
+            using(var g=Graphics.FromImage(canvas))portal.Draw(g,W,H,0,0,null,Rectangle.Empty);
+
+            // Verify Spacebar grows progressively much larger and stays strictly centered on Spacebar's stem center.
+            portal.Clear();portal.tuning=new PortalTuning();
+            var space=glass.data.keys.First(k=>k.code=="Space");
+            var spaceStem=new PointF(space.stem.X+space.stem.Width*.5f,space.stem.Y+space.stem.Height*.5f);
+            time+=5000;t0=time;portal.Strike(space);
+            for(int i=1;i<=15;i++){time=t0+i*1000.0/60;portal.Bounds(W,H);}
+            float spaceEarly=portal.LargestPortalRadius;
+            for(int i=16;i<=75;i++){time=t0+i*1000.0/60;portal.Bounds(W,H);}
+            float spaceMid=portal.LargestPortalRadius;
+            for(int i=76;i<=180;i++){time=t0+i*1000.0/60;portal.Bounds(W,H);}
+            float spaceHuge=portal.LargestPortalRadius;
+            var spaceCenter=portal.PrimaryPortalCenter;
+            Require(spaceEarly<spaceMid&&spaceMid<spaceHuge&&spaceHuge>220f,"spacebar must expand progressively into a giant portal");
+            Require(Math.Abs(spaceCenter.X-spaceStem.X)<.5f&&Math.Abs(spaceCenter.Y-spaceStem.Y)<.5f,"spacebar portal must stay strictly centered on Spacebar stem center");
+
+            // Verify expanded PortalSize range (up to 350%) breaks past the old 340px merge ceiling cleanly.
+            portal.Clear();
+            portal.tuning=new PortalTuning{speed=150,size=320,sparks=160,runes=120};
+            time+=5000;t0=time;portal.Strike(space);
+            for(int i=1;i<=180;i++){time=t0+i*1000.0/60;portal.Bounds(W,H);}
+            Require(portal.LargestPortalRadius>450f,"expanded PortalSize tuning must grow well beyond the old 340px limit: "+portal.LargestPortalRadius);
+
+            // Verify adjacent portals merge into one larger portal the moment their rims touch.
+            portal.Clear();portal.tuning=new PortalTuning();
+            var keyF=glass.data.keys.First(k=>k.code=="KeyF");
+            var keyG=glass.data.keys.First(k=>k.code=="KeyG");
+            var keyL=glass.data.keys.First(k=>k.code=="KeyL");
+            time+=5000;t0=time;portal.Strike(keyF);portal.Strike(keyG);
+            time=t0+16;portal.Bounds(W,H);
+            Require(portal.ActivePortalCount==2,"adjacent keys start as two distinct portals before touching");
+            for(int i=2;i<=48;i++){time=t0+i*1000.0/60;portal.Bounds(W,H);}
+            Require(portal.ActivePortalCount==1&&portal.LargestPortalRadius>100f,"touching portals must merge into a single larger portal");
+            portal.Strike(keyL);time+=16.67;portal.Bounds(W,H);
+            Require(portal.ActivePortalCount==2&&portal.ArrayActive,"distant key remains independent and activates multi-key spell array");
+            // Verify multi-key Eldritch spell array actually renders luminous pixels at the midpoint between distant keys.
+            portal.Clear();
+            var keyD=glass.data.keys.First(k=>k.code=="KeyD");
+            time+=5000;t0=time;portal.Strike(keyD);portal.Strike(keyL);
+            for(int i=1;i<=30;i++){time=t0+i*1000.0/60;portal.Bounds(W,H);}
+            Require(portal.ArrayActive,"two distant portals activate the Eldritch spell array");
+            using(var arrBmp=new Bitmap(W,H,PixelFormat.Format32bppPArgb))
+            using(var g=Graphics.FromImage(arrBmp)){
+                portal.Draw(g,W,H,0,0,null,Rectangle.Empty);
+                int mx=(int)((keyD.cap.X+keyD.cap.Width*.5f+keyL.cap.X+keyL.cap.Width*.5f)*.5f);
+                int my=(int)((keyD.cap.Y+keyD.cap.Height*.5f+keyL.cap.Y+keyL.cap.Height*.5f)*.5f);
+                int lit=0;
+                for(int dy=-24;dy<=24;dy+=2)for(int dx=-24;dx<=24;dx+=2)if(arrBmp.GetPixel(mx+dx,my+dy).A>40)lit++;
+                Require(lit>20,"multi-key spell array must draw glowing core/links between distant keys");
+            }
+        }
+
+        // Verify cross-screen mapped-by-default vs optional random peek, plus synchronized wormhole mirror content.
+        var kbd = new Output{Id="kbd-screen",Label="Display 3",Bounds=new Rectangle(0,1440,1920,720)};
+        var main = new Output{Id="main-screen",Label="Display 1",Bounds=new Rectangle(0,0,2560,1440),Primary=true};
+        var side = new Output{Id="side-screen",Label="Display 2",Bounds=new Rectangle(-1920,0,1920,1080)};
+        var others = PortalLens.PickOtherScreens(new[]{kbd,main,side},"kbd-screen");
+        Require(others.Count==2&&!others.Any(o=>o.Id=="kbd-screen"),"must exclude keyboard display");
+        var keyLeft=glass.data.keys.First(k=>k.code=="KeyA");
+        var keyRight=glass.data.keys.First(k=>k.code=="KeyL");
+        using(var fake=new FakePortalSource(new List<Output>{kbd,main,side}))
+        using(var peekPortal=new SlingPortal(glass.data,()=>time,fake)){
+            peekPortal.excludeDisplayId="kbd-screen";
+            peekPortal.keyboardScreenBounds=kbd.Bounds;
+            peekPortal.tuning.runes=0;
+            Require(!peekPortal.tuning.randomLocation&&peekPortal.tuning.syncWormholeContent&&peekPortal.tuning.wormholeDesktopOnly,"portal defaults to keyboard-mapped location, synced wormhole content and desktop-only guard");
+            WormholeFocusGuard.OverrideTargetBusy = _ => false;
+            try {
+            using(var canvas=new Bitmap(W,H,PixelFormat.Format32bppPArgb))
+            using(var g=Graphics.FromImage(canvas)){
+                // 1. Default mapped mode: left key maps to left half of primary screen, right key maps to right half, and stays stable.
+                peekPortal.Clear();time=0;peekPortal.Strike(keyLeft);
+                for(int f=1;f<=55;f++){time=f*1000.0/60;peekPortal.Bounds(W,H);}
+                var whLeft=peekPortal.ActiveWormholes();
+                Require(whLeft.Count==1&&whLeft[0].ScreenBounds==main.Bounds,"default mapped mode selects primary non-keyboard display");
+                int leftCenterX=whLeft[0].Viewport.X+whLeft[0].Viewport.Width/2;
+                Require(leftCenterX<main.Bounds.Left+main.Bounds.Width/2,"left keyboard key maps to left side of target screen");
+                // Verify synced wormhole content carries keyboard-screen color (magenta 0xffff40a0) rather than target screen color.
+                Require(whLeft[0].ContentSprite!=null&&whLeft[0].ContentOpacity>0.5f,"syncWormholeContent populates keyboard mirror sprite");
+                uint mirrorCenter=whLeft[0].ContentSprite.data[(whLeft[0].ContentSprite.h/2)*whLeft[0].ContentSprite.w+(whLeft[0].ContentSprite.w/2)];
+                Require(((mirrorCenter>>16)&255)>180&&((mirrorCenter)&255)>110&&((mirrorCenter>>8)&255)<120,"wormhole content disc must carry keyboard screen pixels");
+
+                // Repeat same key in mapped mode -> identical target center.
+                peekPortal.Clear();time=3000;peekPortal.Strike(keyLeft);
+                for(int f=1;f<=55;f++){time=3000+f*1000.0/60;peekPortal.Bounds(W,H);}
+                var whLeftRepeat=peekPortal.ActiveWormholes();
+                Require(whLeftRepeat.Count==1&&(whLeftRepeat[0].Viewport.X+whLeftRepeat[0].Viewport.Width/2)==leftCenterX,"mapped mode must keep consistent location for same key");
+
+                // Right key maps to right half of primary screen.
+                peekPortal.Clear();time=6000;peekPortal.Strike(keyRight);
+                for(int f=1;f<=55;f++){time=6000+f*1000.0/60;peekPortal.Bounds(W,H);}
+                var whRight=peekPortal.ActiveWormholes();
+                Require(whRight.Count==1&&(whRight[0].Viewport.X+whRight[0].Viewport.Width/2)>main.Bounds.Left+main.Bounds.Width/2,"right keyboard key maps to right side of target screen");
+
+                // Disabling syncWormholeContent keeps wormhole active but clears interior mirror disc (transparent hollow ring).
+                peekPortal.tuning.syncWormholeContent=false;
+                var whHollow=peekPortal.ActiveWormholes();
+                Require(whHollow.Count==1&&whHollow[0].ContentSprite==null,"disabling syncWormholeContent leaves wormhole interior transparent");
+                peekPortal.tuning.syncWormholeContent=true;
+
+                // 2. Enabling randomLocation picks varied screens & positions across repeated openings and excludes keyboard display.
+                fake.Captured.Clear();
+                peekPortal.tuning.randomLocation=true;
+                var positions=new HashSet<System.Drawing.Point>();
+                int cx=(int)Math.Round(key.cap.X+key.cap.Width*.5f),cy=(int)Math.Round(key.cap.Y+key.cap.Height*.5f);
+                for(int trial=0;trial<6;trial++){
+                    peekPortal.Clear();time=10000+trial*3000;peekPortal.Strike(key);
+                    for(int f=1;f<=55;f++){time=10000+trial*3000+f*1000.0/60;peekPortal.Bounds(W,H);}
+                    g.Clear(Color.Transparent);
+                    peekPortal.Draw(g,W,H,0,0,null,Rectangle.Empty);
+                    var centerPx=canvas.GetPixel(cx,cy);
+                    Require(centerPx.A>200&&(centerPx.G>130||centerPx.B>180),"portal interior must display captured other-screen color");
+                }
+                Require(fake.Captured.Count>=6,"must capture other-screen regions");
+                foreach(var r in fake.Captured){
+                    Require(!r.IntersectsWith(kbd.Bounds),"capture must never intersect keyboard screen");
+                    Require(main.Bounds.IntersectsWith(r)||side.Bounds.IntersectsWith(r),"capture must overlap selected other screen");
+                    positions.Add(new System.Drawing.Point(r.X+r.Width/2,r.Y+r.Height/2));
+                }
+                Require(positions.Count>=4,"enabling randomLocation must pick distinct random screen locations");
+
+                // Verify 1:1 zero-scale, zero-edge-shift viewport invariant even right next to the monitor border.
+                var vpSmall=PortalLens.PickViewport(main.Bounds,0.03f,0.04f,45f);
+                var vpLarge=PortalLens.PickViewport(main.Bounds,0.03f,0.04f,240f);
+                Require(vpSmall.X+vpSmall.Width/2==vpLarge.X+vpLarge.Width/2 && vpSmall.Y+vpSmall.Height/2==vpLarge.Y+vpLarge.Height/2,"portal viewport center must never shift near monitor edges");
+                Require(vpSmall.Width==90&&vpLarge.Width==480,"portal viewport must stay strictly 1:1 with portal diameter");
+
+                // Verify ActiveWormholes mirrors active cross-screen viewports and respects wormholeOverlay toggle.
+                var wh=peekPortal.ActiveWormholes();
+                Require(wh.Count==1&&(main.Bounds.IntersectsWith(wh[0].Viewport)||side.Bounds.IntersectsWith(wh[0].Viewport)),"active wormhole must mirror the exact other-screen viewport");
+                peekPortal.tuning.wormholeOverlay=false;
+                Require(peekPortal.ActiveWormholes().Count==0,"disabling wormholeOverlay must clear mirrored wormholes");
+                peekPortal.tuning.wormholeOverlay=true;
+
+                // Turning peekScreen off must stop keyboard-side capture while still allowing independent wormhole display.
+                int beforeOff=fake.Captured.Count;
+                peekPortal.Clear();peekPortal.tuning.peekScreen=false;
+                time=40000;peekPortal.Strike(key);
+                for(int f=1;f<=55;f++){time=40000+f*1000.0/60;peekPortal.Bounds(W,H);}
+                g.Clear(Color.Transparent);
+                peekPortal.Draw(g,W,H,0,0,null,Rectangle.Empty);
+                Require(fake.Captured.Count==beforeOff,"disabling peekScreen must not capture other displays for keyboard disc");
+                // Verify wormholeDesktopOnly suppresses wormhole when target screen is focused by a non-desktop app.
+                WormholeFocusGuard.OverrideTargetBusy = r => r == main.Bounds;
+                peekPortal.tuning.randomLocation=false;
+                peekPortal.Clear();time=45000;peekPortal.Strike(keyLeft);
+                for(int f=1;f<=55;f++){time=45000+f*1000.0/60;peekPortal.Bounds(W,H);}
+                Require(peekPortal.ActiveWormholes().Count==0,"wormholeDesktopOnly must suppress wormhole when target screen has focused app");
+                peekPortal.tuning.wormholeDesktopOnly=false;
+                Require(peekPortal.ActiveWormholes().Count==1,"disabling wormholeDesktopOnly allows wormhole over focused app");
+                peekPortal.tuning.wormholeDesktopOnly=true;
+            }
+            } finally { WormholeFocusGuard.OverrideTargetBusy = null; }
+        }
+    }
     static void CheckLibrarySettings(){
         // The test executable runs from a disposable stage. Keep synthetic choices away from the desktop host.
         string sandbox=Path.Combine(Project.Base,"test-user");
         Directory.CreateDirectory(sandbox);
         typeof(Project).GetField("Data",BindingFlags.Public|BindingFlags.Static).SetValue(null,sandbox);
-        File.WriteAllText(Path.Combine(sandbox,"skills.json"),"{\"rainbow\":true}");
-        typeof(UiText).GetField("preference",BindingFlags.NonPublic|BindingFlags.Static).SetValue(null,Path.Combine(sandbox,"language.txt"));
-        UiText.Save(true);
-        Project.SaveChoice(new OutputChoice{Id="test-keyboard",Label="Test display",Enabled=false});
-        var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
-        var first=new Studio();
-        ((RadioButton)first.window.FindName("FuseTile")).IsChecked=true;
-        var slider=(Slider)first.window.FindName("FuseDuration");
-        Require(slider.Value==1200&&slider.Minimum==150&&slider.Maximum==5000,"legacy default and range");
-        Require(((TextBlock)first.window.FindName("EffectTitle")).Text=="方块连爆","localized fuse");
-        slider.Value=2750;
-        var saved=SkillOptions.Read();
-        Require(saved.fuseMs==2750&&saved.rainbow,"auto-save and preserve unrelated preferences");
-        first.window.Close();
-        var reopened=new Studio();
-        Require(((RadioButton)reopened.window.FindName("FuseTile")).IsChecked==true,"restore effect");
-        Require(((Slider)reopened.window.FindName("FuseDuration")).Value==2750,"restore fuse");
-        Require(((TextBlock)reopened.window.FindName("FuseDurationValue")).Text.Contains("2.75"),"seconds label");
-        ((RadioButton)reopened.window.FindName("PrismTile")).IsChecked=true;
-        Require(((TextBlock)reopened.window.FindName("EffectTitle")).Text=="钻石切面","localized prism");
-        Require(((StackPanel)reopened.window.FindName("FusePanel")).Visibility==Visibility.Collapsed,"fuse settings isolated");
-        var choice=Project.ReadChoice();
-        Require(choice.Effect==Prism.Id&&choice.Id=="test-keyboard"&&!choice.Enabled,"only effect changes");
-        using(var glass=new Glass())using(var hole=new BlackHole(glass.data.pitch))
-        using(var library=new SkillLibrary(glass,hole,new InkSplash(glass.data))){
-            library.Configure(saved);
-            Require(library.Select(choice.Effect) is Prism&&library.Select(VoxelFuse.Id)==library.Fuse,"desktop library routing");
-            Require(library.Fuse.fuseMs==2750,"background host applies saved delay");
-            using(var fuse=new VoxelFuse(glass.data,()=>time)){
-                foreach(int ms in new[]{150,2750,5000}){
-                    fuse.Clear();time=0;fuse.fuseMs=ms;fuse.Strike(glass.scans[35]);fuse.Release(glass.scans[35]);
-                    fuse.fuseMs=1200;time=ms-1;fuse.Bounds(W,H);Require(fuse.BurstCount==0,"armed fuse retains its delay");
-                    time=ms;fuse.Bounds(W,H);Require(fuse.BurstCount==1,"detonate on selected delay");
+        string testRunKey=@"Software\HAHHAN\hahhub-test-"+Guid.NewGuid().ToString("N");
+        Startup.RegistrySubKey=testRunKey;
+        try{
+            Require(Startup.Enabled,"autostart must default to enabled");
+            Startup.Sync();
+            using(var rk=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(testRunKey)){
+                Require(rk!=null&&((string)rk.GetValue("hahhub")??"").EndsWith("--tray"),"default autostart writes Run key");
+            }
+            File.WriteAllText(Path.Combine(sandbox,"skills.json"),"{\"rainbow\":true}");
+            typeof(UiText).GetField("preference",BindingFlags.NonPublic|BindingFlags.Static).SetValue(null,Path.Combine(sandbox,"language.txt"));
+            UiText.Save(true);
+            Project.SaveChoice(new OutputChoice{Id="test-keyboard",Label="Test display",Enabled=false});
+            var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            var first=new Studio();
+            var startupBox=(CheckBox)first.window.FindName("LaunchAtStartup");
+            typeof(Studio).GetMethod("Refresh",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(first,null);
+            Require(startupBox.IsChecked==true,"startup checkbox defaults to checked");
+            startupBox.IsChecked=false;
+            Require(!Startup.Enabled,"unchecking disables autostart preference");
+            using(var rk=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(testRunKey)){
+                Require(rk==null||rk.GetValue("hahhub")==null,"disabling autostart removes Run key");
+            }
+            startupBox.IsChecked=true;
+            Require(Startup.Enabled,"re-checking restores autostart preference");
+            ((RadioButton)first.window.FindName("PortalTile")).IsChecked=true;
+            Require(((TextBlock)first.window.FindName("EffectTitle")).Text=="悬戒传送门","localized portal");
+            Require(((Grid)first.window.FindName("RimRow")).Visibility==Visibility.Visible,"portal exposes color picker");
+            Require(((StackPanel)first.window.FindName("PortalPanel")).Visibility==Visibility.Visible,"portal exposes tuning sliders");
+            var peekBox=(CheckBox)first.window.FindName("PortalPeekScreen");
+            var wormBox=(CheckBox)first.window.FindName("PortalWormhole");
+            var randBox=(CheckBox)first.window.FindName("PortalRandomLocation");
+            var syncBox=(CheckBox)first.window.FindName("PortalSyncContent");
+            var deskBox=(CheckBox)first.window.FindName("PortalDesktopOnly");
+            var sizeSlider=(Slider)first.window.FindName("PortalSize");
+            Require(sizeSlider.Minimum==50&&sizeSlider.Maximum==350,"portal size range expanded to 50%-350%");
+            Require(peekBox.IsChecked==true&&wormBox.IsChecked==true&&wormBox.IsEnabled,"portal peek and wormhole default to enabled");
+            Require(randBox.IsChecked==false&&randBox.IsEnabled&&syncBox.IsChecked==true&&syncBox.IsEnabled&&deskBox.IsChecked==true&&deskBox.IsEnabled,"portal toggles have expected defaults");
+            ((Slider)first.window.FindName("PortalSpeed")).Value=145;
+            sizeSlider.Value=260;
+            ((Slider)first.window.FindName("PortalSparks")).Value=125;
+            ((Slider)first.window.FindName("PortalRunes")).Value=40;
+            randBox.IsChecked=true;
+            randBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            syncBox.IsChecked=false;
+            syncBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            deskBox.IsChecked=false;
+            deskBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            wormBox.IsChecked=false;
+            wormBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Require(!syncBox.IsEnabled&&!deskBox.IsEnabled,"disabling wormhole disables sync and desktop-only checkboxes");
+            peekBox.IsChecked=false;
+            peekBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Require(!randBox.IsEnabled,"disabling both peek and wormhole disables randomLocation checkbox");
+            var portalSaved=SkillOptions.Read();
+            Require(portalSaved.portal.speed==145&&portalSaved.portal.size==260&&portalSaved.portal.sparks==125&&portalSaved.portal.runes==40&&!portalSaved.portal.peekScreen&&!portalSaved.portal.wormholeOverlay&&portalSaved.portal.randomLocation&&!portalSaved.portal.syncWormholeContent&&!portalSaved.portal.wormholeDesktopOnly,"portal sliders and toggles auto-save");
+            ((RadioButton)first.window.FindName("FuseTile")).IsChecked=true;
+            var slider=(Slider)first.window.FindName("FuseDuration");
+            Require(slider.Value==1200&&slider.Minimum==150&&slider.Maximum==5000,"legacy default and range");
+            Require(((TextBlock)first.window.FindName("EffectTitle")).Text=="方块连爆","localized fuse");
+            slider.Value=2750;
+            var saved=SkillOptions.Read();
+            Require(saved.fuseMs==2750&&saved.rainbow&&saved.portalColor==SlingPortal.DefaultColor,"auto-save and preserve unrelated preferences");
+            first.window.Close();
+            var reopened=new Studio();
+            Require(((RadioButton)reopened.window.FindName("FuseTile")).IsChecked==true,"restore effect");
+            Require(((Slider)reopened.window.FindName("FuseDuration")).Value==2750,"restore fuse");
+            Require(((TextBlock)reopened.window.FindName("FuseDurationValue")).Text.Contains("2.75"),"seconds label");
+            ((RadioButton)reopened.window.FindName("PortalTile")).IsChecked=true;
+            Require(((Slider)reopened.window.FindName("PortalSpeed")).Value==145&&((Slider)reopened.window.FindName("PortalSize")).Value==260&&((Slider)reopened.window.FindName("PortalSparks")).Value==125&&((Slider)reopened.window.FindName("PortalRunes")).Value==40&&((CheckBox)reopened.window.FindName("PortalPeekScreen")).IsChecked==false&&((CheckBox)reopened.window.FindName("PortalWormhole")).IsChecked==false&&((CheckBox)reopened.window.FindName("PortalRandomLocation")).IsChecked==true&&((CheckBox)reopened.window.FindName("PortalSyncContent")).IsChecked==false&&((CheckBox)reopened.window.FindName("PortalDesktopOnly")).IsChecked==false,"restore portal sliders and toggles");
+            Require(((TextBlock)reopened.window.FindName("PortalSpeedValue")).Text=="145%"&&((TextBlock)reopened.window.FindName("PortalSizeValue")).Text=="260%"&&((TextBlock)reopened.window.FindName("PortalRunesValue")).Text=="40%","portal slider value labels");
+            ((RadioButton)reopened.window.FindName("PrismTile")).IsChecked=true;
+            Require(((TextBlock)reopened.window.FindName("EffectTitle")).Text=="钻石切面","localized prism");
+            Require(((StackPanel)reopened.window.FindName("FusePanel")).Visibility==Visibility.Collapsed,"fuse settings isolated");
+            var choice=Project.ReadChoice();
+            Require(choice.Effect==Prism.Id&&choice.Id=="test-keyboard"&&!choice.Enabled,"only effect changes");
+            using(var glass=new Glass())using(var hole=new BlackHole(glass.data.pitch))
+            using(var library=new SkillLibrary(glass,hole,new InkSplash(glass.data))){
+                library.Configure(saved);
+                Require(library.Select(choice.Effect) is Prism&&library.Select(VoxelFuse.Id)==library.Fuse&&library.Select(SlingPortal.Id)==library.Portal,"desktop library routing");
+                Require(library.Portal.tuning.speed==145&&library.Portal.tuning.size==260&&library.Portal.tuning.sparks==125&&library.Portal.tuning.runes==40&&library.Portal.tuning.randomLocation&&!library.Portal.tuning.syncWormholeContent&&!library.Portal.tuning.wormholeDesktopOnly,"background host applies saved portal tuning");
+                Require(library.Fuse.fuseMs==2750,"background host applies saved delay");
+                using(var fuse=new VoxelFuse(glass.data,()=>time)){
+                    foreach(int ms in new[]{150,2750,5000}){
+                        fuse.Clear();time=0;fuse.fuseMs=ms;fuse.Strike(glass.scans[35]);fuse.Release(glass.scans[35]);
+                        fuse.fuseMs=1200;time=ms-1;fuse.Bounds(W,H);Require(fuse.BurstCount==0,"armed fuse retains its delay");
+                        time=ms;fuse.Bounds(W,H);Require(fuse.BurstCount==1,"detonate on selected delay");
+                    }
                 }
             }
+            reopened.window.Close();app.Shutdown();
+        }finally{
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(testRunKey,false);
         }
-        reopened.window.Close();app.Shutdown();
     }
     static void Run(string name,Glass glass,IKeyEffect scene,string framesFolder){
         time=0;scene.Clear();
@@ -337,7 +636,7 @@ internal static class SkillSceneChecks {
                 if(args.Length>2 && args[2]=="--budget"){BudgetChecks.Run(glass,args[1],args.Length>3?args[3]:null);return 0;}
                 if(args.Length>2 && args[2]=="--diversity"){FullKeyboardDemos.ExportDiversity(glass,args[1]);return 0;}
                 if(args.Length>2 && args[2]=="--profile"){FullKeyboardDemos.Profile(glass);return 0;}
-                CheckGlitter(glass);CheckWebGrowth(glass);CheckPresets(glass);CheckPrism(glass);CheckNavigation();CheckChain(glass);
+                CheckGlitter(glass);CheckWebGrowth(glass);CheckPresets(glass);CheckPrism(glass);CheckNavigation();CheckChain(glass);CheckPortal(glass);
                 if(args.Length>2 && args[2]=="--full"){FullKeyboardDemos.VerifyVariants(glass);FullKeyboardDemos.Export(glass,args[0],args.Length>3?args[3]:null);return 0;}
                 if(args.Length>2&&args[2]=="--measure"){FullKeyboardDemos.VerifyVariants(glass);args[0]=null;}
                 Run("glitter",glass,new GlitterFlow(glass.data,()=>time),args[0]);
@@ -346,6 +645,7 @@ internal static class SkillSceneChecks {
                 Run("silk",glass,new SilkColony(glass.data,()=>time),args[0]);
                 Run("prism",glass,new Prism(glass.data,()=>time),args[0]);
                 Run("fuse",glass,new VoxelFuse(glass.data,()=>time),args[0]);
+                Run("portal",glass,new SlingPortal(glass.data,()=>time),args[0]);
             }
             File.WriteAllText(args[1],Project.Json.Serialize(records));Console.WriteLine(File.ReadAllText(args[1]));return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}

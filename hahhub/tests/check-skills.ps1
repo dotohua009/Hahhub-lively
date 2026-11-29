@@ -1,6 +1,6 @@
-﻿param([Parameter(Mandatory=$true)][string]$Frames,[Parameter(Mandatory=$true)][string]$Report,[switch]$FullKeyboard,[switch]$Measure,[switch]$Profile,[switch]$Diversity,[switch]$Library,[switch]$Thumbnails,[switch]$Boundary,[switch]$Weather,[switch]$Budget,[switch]$Keycaps,[switch]$Glitter,[ValidateSet("fracture","black-hole","ink","frost","tendrils","silk","prism","fuse","glitter","fog","snow")][string]$Effect)
+﻿param([Parameter(Mandatory=$true)][string]$Frames,[Parameter(Mandatory=$true)][string]$Report,[switch]$FullKeyboard,[switch]$Measure,[switch]$Profile,[switch]$Diversity,[switch]$Library,[switch]$Thumbnails,[switch]$Boundary,[switch]$Weather,[switch]$Budget,[switch]$Keycaps,[switch]$Glitter,[ValidateSet("fracture","black-hole","ink","frost","tendrils","silk","prism","fuse","portal","glitter","fog","snow")][string]$Effect)
 $ErrorActionPreference='Stop'
-if($FullKeyboard -and $Effect -and $Effect -notin @('frost','tendrils','silk','prism','fuse','glitter')){throw "No full keyboard movie for $Effect"}
+if($FullKeyboard -and $Effect -and $Effect -notin @('frost','tendrils','silk','prism','fuse','portal','glitter')){throw "No full keyboard movie for $Effect"}
 $budgetName=if($Effect -eq 'frost'){'ice'}else{$Effect}
 $root=Split-Path $PSScriptRoot -Parent
 $release=Join-Path $root 'release'

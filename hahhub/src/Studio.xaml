@@ -115,6 +115,7 @@
 <StackPanel x:Name="EnergyTiles" Visibility="Collapsed">
 <RadioButton x:Name="HoleTile" Style="{StaticResource NavigationItem}" GroupName="Effect" Padding="8,6" Margin="0,3,0,0" AutomationProperties.Name="{DynamicResource 'Black Hole'}"><StackPanel Orientation="Horizontal" Width="112"><Image x:Name="HoleImage" Width="34" Height="30" Stretch="UniformToFill"/><TextBlock Text="{DynamicResource 'Black Hole'}" FontWeight="SemiBold" Margin="10,0,0,0"/></StackPanel></RadioButton>
 <RadioButton x:Name="FuseTile" Style="{StaticResource NavigationItem}" GroupName="Effect" Padding="8,6" Margin="0,3,0,0" AutomationProperties.Name="{DynamicResource 'Voxel Fuse'}"><StackPanel Orientation="Horizontal" Width="112"><Image x:Name="FuseImage" Width="34" Height="30" Stretch="UniformToFill"/><TextBlock Text="{DynamicResource 'Voxel Fuse'}" FontWeight="SemiBold" Margin="10,0,0,0"/></StackPanel></RadioButton>
+<RadioButton x:Name="PortalTile" Style="{StaticResource NavigationItem}" GroupName="Effect" Padding="8,6" Margin="0,3,0,0" AutomationProperties.Name="{DynamicResource 'Sling Portal'}"><StackPanel Orientation="Horizontal" Width="112"><Image x:Name="PortalImage" Width="34" Height="30" Stretch="UniformToFill"/><TextBlock Text="{DynamicResource 'Sling Portal'}" FontWeight="SemiBold" Margin="10,0,0,0"/></StackPanel></RadioButton>
 </StackPanel>
 <Border Height="1" Background="#373A40" Margin="0,12,0,9"/>
 <RadioButton x:Name="VideoTile" Style="{StaticResource NavigationItem}" GroupName="Effect" Padding="8,7" AutomationProperties.Name="{DynamicResource 'Video Cast'}"><StackPanel Orientation="Horizontal" Width="112"><Grid Width="34" Height="28"><Path Data="M3,5 H29 V22 H3 Z M11,25 H21" Stroke="#B8C8DE" StrokeThickness="1.5"/><Path Data="M13,9 L20,13.5 L13,18 Z" Fill="#D9E5F3"/></Grid><TextBlock Text="{DynamicResource 'Video Cast'}" FontWeight="SemiBold" Margin="10,0,0,0"/></StackPanel></RadioButton></StackPanel></ScrollViewer></DockPanel></Border>
@@ -153,6 +154,23 @@
 <StackPanel x:Name="FusePanel" Visibility="Collapsed">
 <DockPanel Margin="0,0,0,4"><TextBlock x:Name="FuseDurationValue" DockPanel.Dock="Right" Foreground="#D8DDE6"/><TextBlock Text="{DynamicResource 'Fuse delay'}"/></DockPanel>
 <Slider x:Name="FuseDuration" Minimum="150" Maximum="5000" TickFrequency="50" SmallChange="50" LargeChange="250" IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource 'Fuse delay'}"/>
+</StackPanel>
+<StackPanel x:Name="PortalPanel" Visibility="Collapsed">
+<DockPanel><TextBlock x:Name="PortalSpeedValue" DockPanel.Dock="Right" Foreground="#D8DDE6"/><TextBlock Text="{DynamicResource 'Spin speed'}"/></DockPanel>
+<Slider x:Name="PortalSpeed" Minimum="50" Maximum="200" Value="100" TickFrequency="5" SmallChange="5" IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource 'Spin speed'}"/>
+<DockPanel><TextBlock x:Name="PortalSizeValue" DockPanel.Dock="Right" Foreground="#D8DDE6"/><TextBlock Text="{DynamicResource 'Portal size'}"/></DockPanel>
+<Slider x:Name="PortalSize" Minimum="50" Maximum="350" Value="100" TickFrequency="5" SmallChange="5" LargeChange="25" IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource 'Portal size'}"/>
+<DockPanel><TextBlock x:Name="PortalSparksValue" DockPanel.Dock="Right" Foreground="#D8DDE6"/><TextBlock Text="{DynamicResource 'Spark density'}"/></DockPanel>
+<Slider x:Name="PortalSparks" Minimum="40" Maximum="180" Value="100" TickFrequency="5" SmallChange="5" IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource 'Spark density'}"/>
+<DockPanel><TextBlock x:Name="PortalRunesValue" DockPanel.Dock="Right" Foreground="#D8DDE6"/><TextBlock Text="{DynamicResource 'Arcane glow'}"/></DockPanel>
+<Slider x:Name="PortalRunes" Minimum="0" Maximum="150" Value="100" TickFrequency="5" SmallChange="5" IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource 'Arcane glow'}"/>
+<WrapPanel Margin="0,4,0,2">
+<CheckBox x:Name="PortalPeekScreen" Content="{DynamicResource 'Peek other display'}" Foreground="#D3DAE4" Margin="0,0,12,4"/>
+<CheckBox x:Name="PortalWormhole" Content="{DynamicResource 'Show wormhole on other display'}" Foreground="#D3DAE4" Margin="0,0,12,4"/>
+<CheckBox x:Name="PortalRandomLocation" Content="{DynamicResource 'Random wormhole location'}" Foreground="#D3DAE4" Margin="0,0,12,4"/>
+<CheckBox x:Name="PortalSyncContent" Content="{DynamicResource 'Mirror keyboard ring in wormhole'}" Foreground="#D3DAE4" Margin="0,0,12,2"/>
+<CheckBox x:Name="PortalDesktopOnly" Content="{DynamicResource 'Wormhole on desktop only'}" Foreground="#D3DAE4" Margin="0,0,0,2"/>
+</WrapPanel>
 </StackPanel>
 <StackPanel x:Name="WeatherPanel" Visibility="Collapsed">
 <DockPanel><TextBlock x:Name="WeatherDensityValue" DockPanel.Dock="Right" Foreground="#D8DDE6"/><TextBlock Text="{DynamicResource 'Particle density'}"/></DockPanel>
@@ -193,6 +211,10 @@
 <RadioButton x:Name="LangEnglish" Content="English" GroupName="Language" Style="{StaticResource CrackChoice}"/>
 <RadioButton x:Name="LangChinese" Content="简体中文" GroupName="Language" Style="{StaticResource CrackChoice}"/>
 </WrapPanel></StackPanel></Border>
+<Border Padding="14,12" Margin="0,0,0,10" Background="{StaticResource PaneFill}" BorderBrush="{StaticResource PaneEdge}" BorderThickness="1" CornerRadius="11"><StackPanel>
+<CheckBox x:Name="LaunchAtStartup" Content="{DynamicResource 'Launch at Windows startup'}" Foreground="#EFF2F7" FontWeight="SemiBold" FontSize="14" VerticalContentAlignment="Center"/>
+<TextBlock x:Name="StartupState" Margin="0,6,0,0" Foreground="#BCC4CE" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+</StackPanel></Border>
 <Border Padding="16" Background="{StaticResource PaneFill}" BorderBrush="{StaticResource PaneEdge}" BorderThickness="1" CornerRadius="11">
 <StackPanel><CheckBox x:Name="WallpaperSupport" Content="{DynamicResource 'Use third-party wallpapers'}" Foreground="#EFF2F7" FontWeight="SemiBold" FontSize="14" VerticalContentAlignment="Center"/>
 <TextBlock x:Name="WallpaperSupportState" Margin="0,10,0,0" Foreground="#BCC4CE" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/><Button x:Name="Calibrate" Content="{DynamicResource 'Keyboard alignment'}" HorizontalAlignment="Left" Padding="10,5" Margin="0,10,0,0"/></StackPanel></Border>

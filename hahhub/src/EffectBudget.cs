@@ -4,6 +4,7 @@
 internal sealed class EffectBudget {
     int fps=60, ceiling=3, level=3, over, headroom;
     double tokens=4, lastStart=double.NaN;
+    public int Level {get{return level;}}
     public int Keys {get{return Math.Max(2,level+1);}}
     public int OpticalStep {get{return level==0?3:level==1?2:1;}}
     public int Spiders {get{return 96+level*108;}}

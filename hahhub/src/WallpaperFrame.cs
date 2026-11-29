@@ -151,10 +151,12 @@ internal sealed class WallpaperFrame : IDisposable
             return copied&&GdiFlush();
         }finally{ReleaseDC(window,dc);}
     }
-    bool HasColor(Size region){
+    unsafe bool HasColor(Size region){
+        if(capture==null||buffer==null||region.Width<=0||region.Height<=0)return false;
+        int stride=buffer.Width;uint* ptr=(uint*)capture.pixels;
         for(int i=1;i<=6;i++){
             int x=(region.Width-1)*i/7,y=(region.Height-1)*(i*3%7)/7;
-            if((buffer.GetPixel(x,y).ToArgb()&0xffffff)!=0)return true;
+            if((ptr[y*stride+x]&0xffffff)!=0)return true;
         }
         return false;
     }

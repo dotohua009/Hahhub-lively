@@ -37,8 +37,12 @@ internal static class Program
     public static void StopHost(){
         EventWaitHandle stop;if(EventWaitHandle.TryOpenExisting(@"Local\HAHHAN.Glass.Stop",out stop))using(stop)stop.Set();
     }
+    public static bool HostRunning(){
+        Mutex mutex;if(!Mutex.TryOpenExisting(@"Local\HAHHAN.Glass.Host",out mutex))return false;
+        mutex.Dispose();return true;
+    }
     public static void EnsureHost(){
-        Mutex mutex;if(Mutex.TryOpenExisting(@"Local\HAHHAN.Glass.Host",out mutex)){mutex.Dispose();return;}
+        if(HostRunning())return;
         using(var host=Process.Start(new ProcessStartInfo(Path.Combine(Project.Base,"HAHHAN Studio.exe"),"--host"){UseShellExecute=false,CreateNoWindow=true})){
             if(host==null)throw new IOException("无法启动交互层");
         }

@@ -46,7 +46,7 @@ internal sealed class StudioFrame
         UpdateMaximizeButton();
         window.SourceInitialized+=delegate{
             IntPtr h=new WindowInteropHelper(window).Handle;
-            SetWindowLong(h,ExtendedStyle,(GetWindowLong(h,ExtendedStyle)&~AppWindow)|ToolWindow);
+            SetWindowLong(h,ExtendedStyle,(GetWindowLong(h,ExtendedStyle)&~ToolWindow)|AppWindow);
             int dark=1,round=2,border=0x605344,acrylic=3;
             DwmSetWindowAttribute(h,20,ref dark,4);
             DwmSetWindowAttribute(h,33,ref round,4);

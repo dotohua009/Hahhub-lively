@@ -19,6 +19,7 @@ internal sealed class Surface : NativeWindow,IDisposable
     [DllImport("user32.dll")] static extern unsafe bool UpdateLayeredWindowIndirect(IntPtr window,ref LayerUpdate update);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int command);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr window,uint affinity);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h,uint direction);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
     [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
@@ -44,10 +45,17 @@ internal sealed class Surface : NativeWindow,IDisposable
         }
     }
     Dib buffer;Graphics graphics;Size size;bool shown;
+    bool excludeCapture,affinityApplied;
     readonly WallpaperFrame wallpaper=new WallpaperFrame();
     public IntPtr VideoPlayer;
     bool sampleWallpaper=true;
     public bool SampleWallpaper{set{if(sampleWallpaper&&!value)wallpaper.Dispose();sampleWallpaper=value;}}
+    public void SetExcludeFromCapture(bool exclude){
+        excludeCapture=exclude;
+        if(Handle!=IntPtr.Zero&&affinityApplied!=exclude){
+            if(SetWindowDisplayAffinity(Handle,exclude?0x11u:0u))affinityApplied=exclude;
+        }
+    }
     Rectangle previous;
     public void Hide(){if(shown){ShowWindow(Handle,0);shown=false;}ReleaseBuffer();previous=Rectangle.Empty;wallpaper.Dispose();}
     void ReleaseBuffer(){if(graphics!=null){graphics.Dispose();graphics=null;}if(buffer!=null){buffer.Dispose();buffer=null;}size=Size.Empty;}
@@ -84,7 +92,8 @@ internal sealed class Surface : NativeWindow,IDisposable
     }
     public unsafe void Paint(IKeyEffect effect,Rectangle screen,Rectangle area){
         if(area.IsEmpty||(VideoPlayer!=IntPtr.Zero&&!IsWindowVisible(VideoPlayer))){Hide();return;}
-        if(Handle==IntPtr.Zero)CreateHandle(new CreateParams{Caption="HAHHAN Glass",Style=unchecked((int)0x80000000),ExStyle=0x080800a0});
+        if(Handle==IntPtr.Zero){CreateHandle(new CreateParams{Caption="HAHHAN Glass",Style=unchecked((int)0x80000000),ExStyle=0x080800a0});affinityApplied=false;}
+        if(excludeCapture&&!affinityApplied){if(SetWindowDisplayAffinity(Handle,0x11u))affinityApplied=true;}
         var windowArea=new Rectangle(Point.Empty,screen.Size);
         bool first=!shown||size!=windowArea.Size;
         if(size!=windowArea.Size){
@@ -134,6 +143,7 @@ internal sealed class Host : NativeWindow,IDisposable
     public static void NotifySettings(){var h=FindWindow(null,"HAHHAN Glass Host");if(h!=IntPtr.Zero)PostMessage(h,ReloadMessage,IntPtr.Zero,IntPtr.Zero);}
     readonly Timer discovery=new Timer();
     const int FrameMessage=ReloadMessage+1;
+    const int HookKeyMessage=ReloadMessage+2;
     [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint period);
     [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint period);
     System.Threading.Timer animation;bool drawing,precise;int generation;
@@ -153,7 +163,8 @@ internal sealed class Host : NativeWindow,IDisposable
         nextFrame=Math.Max(nextFrame+frameInterval,now+effect.Budget.RestAfter(workMs));
         animation.Change(Math.Max(1,(int)Math.Ceiling(nextFrame-now)),-1);
     }
-    readonly Surface surface=new Surface(); readonly Glass glass=new Glass();readonly BlackHole hole;readonly InkSplash ink;readonly SkillLibrary library;IKeyEffect effect;
+    readonly Surface surface=new Surface(); readonly WormholeOverlay wormhole=new WormholeOverlay(); readonly Glass glass=new Glass();readonly BlackHole hole;readonly InkSplash ink;readonly SkillLibrary library;IKeyEffect effect;
+    DesktopImeGuard imeGuard;
     readonly Stopwatch clock=Stopwatch.StartNew();double nextFrame,frameInterval=62.5;
     readonly System.Collections.Generic.HashSet<int> held=new System.Collections.Generic.HashSet<int>();
     const int InputCapacity=256;
@@ -163,14 +174,15 @@ internal sealed class Host : NativeWindow,IDisposable
     public bool Drawing{get{return drawing;}}
     public Host(bool offscreenProbe=false){probe=offscreenProbe;hole=new BlackHole(glass.data.pitch);ink=new InkSplash(glass.data);library=new SkillLibrary(glass,hole,ink);effect=glass;CreateHandle(new CreateParams{Caption=probe?"HAHHAN Effect Probe":"HAHHAN Glass Host",Style=unchecked((int)0x80000000),ExStyle=0x08000080});
         if(probe){bounds=new Rectangle(-30000,-30000,1920,720);return;}
+        imeGuard=new DesktopImeGuard(Handle,HookKeyMessage);
         WTSRegisterSessionNotification(Handle,0);discovery.Interval=1500;discovery.Tick+=delegate{Discover();};Discover();discovery.Start();}
     public void ProbeStrike(int fps){if(!probe)throw new InvalidOperationException();glass.tuning.heal=1000;glass.tuning.delay=0;frameInterval=1000.0/fps;effect.Budget.SetRate(fps);Strike(glass.scans[30]);glass.Release(glass.scans[30]);if(!surface.DesktopOnly)throw new InvalidOperationException("桌面叠加窗口位置或样式不正确");}
     void Strike(LayoutKey loc){effect.Strike(loc);if(!drawing){nextFrame=clock.Elapsed.TotalMilliseconds;Draw();}}
     void ReleaseKey(LayoutKey key){effect.Release(key);if(!drawing&&effect.Active){nextFrame=clock.Elapsed.TotalMilliseconds;Draw();}}
     void Enable(bool enable){if(enable==registered)return;var d=new Device{page=1,usage=6,flags=enable?0x100u:1u,hwnd=enable?Handle:IntPtr.Zero};
-        if(RegisterRawInputDevices(new[]{d},1,(uint)Marshal.SizeOf(typeof(Device))))registered=enable;
+        if(RegisterRawInputDevices(new[]{d},1,(uint)Marshal.SizeOf(typeof(Device)))){registered=enable;if(imeGuard!=null)imeGuard.SetEnabled(enable);}
     }
-    void Idle(){StopFrames();effect.Clear();held.Clear();surface.Hide();}
+    void Idle(){StopFrames();effect.Clear();held.Clear();surface.Hide();wormhole.Hide();}
     void Detach(){Enable(false);Idle();surface.VideoPlayer=IntPtr.Zero;activeId=null;bounds=Rectangle.Empty;}
     void Discover(){
         if(probe)return;
@@ -188,8 +200,11 @@ internal sealed class Host : NativeWindow,IDisposable
             if(glass.geometry.Sync(target.Id))Idle();
             surface.SampleWallpaper=player==IntPtr.Zero&&Project.WallpaperIntegration;
             library.Configure(SkillOptions.Read());
+            library.Portal.excludeDisplayId=target.Id;
+            library.Portal.keyboardScreenBounds=target.Bounds;
             IKeyEffect next=library.Select(choice.Effect);
-            if(next!=effect){StopFrames();effect.Clear();surface.Hide();effect=next;}
+            if(next!=effect){StopFrames();effect.Clear();surface.Hide();wormhole.Hide();effect=next;}
+            surface.SetExcludeFromCapture(effect==library.Portal&&library.Portal.NeedsKeyboardCapture);
             if(effect==ink)ink.tuning=InkTuning.Read();
             if(effect==hole){hole.power=Project.HolePower();hole.rimColor=Project.RimColor(true);}
             if(effect==glass){glass.tuning=Project.ReadTuning();glass.rimColor=Project.RimColor(false);}
@@ -198,15 +213,23 @@ internal sealed class Host : NativeWindow,IDisposable
         }catch(Exception e){Detach();Trace.TraceWarning(e.Message);}
     }
     void Draw(){try{if(!probe&&(!registered||activeId==null)){Detach();return;}double started=clock.Elapsed.TotalMilliseconds;var area=effect.Bounds(bounds.Width,bounds.Height);
-        surface.Paint(effect,bounds,area);if(!area.IsEmpty)effect.Budget.Observe(clock.Elapsed.TotalMilliseconds-started);if(!area.IsEmpty)Frames++;
-        if(!effect.Active||(effect==hole&&hole.Parked)){StopFrames();return;}
+        surface.Paint(effect,bounds,area);if(!probe){if(effect==library.Portal)wormhole.Render(library.Portal.ActiveWormholes(),library.Portal.CurrentTimeMs);else wormhole.Hide();}if(!area.IsEmpty)effect.Budget.Observe(clock.Elapsed.TotalMilliseconds-started);if(!area.IsEmpty)Frames++;
+        if(!effect.Active||(effect==hole&&hole.Parked)){StopFrames();wormhole.Hide();return;}
         double ended=clock.Elapsed.TotalMilliseconds;Schedule(ended,ended-started);}
         catch(Exception e){Detach();Trace.TraceWarning(e.Message);}}
     internal static bool HasKeyboardPayload(uint copied,uint headerSize){
         return copied>=headerSize+Marshal.SizeOf(typeof(Key))&&copied<=InputCapacity;
     }
+    void HandleKey(int scan,bool isUp){
+        if(isUp){LayoutKey released;if(held.Remove(scan)&&glass.scans.TryGetValue(scan,out released))ReleaseKey(released);}
+        else{LayoutKey loc;if(glass.scans.TryGetValue(scan,out loc)&&held.Add(scan)){
+            IntPtr desk=OpenInputDesktop(0,false,0x100);if(desk!=IntPtr.Zero){CloseDesktop(desk);Strike(loc);}
+            else Idle();
+        }}
+    }
     protected override void WndProc(ref Message m){
         if(m.Msg==FrameMessage){if(drawing&&m.WParam.ToInt32()==generation)Draw();return;}
+        if(m.Msg==HookKeyMessage){if(registered&&!locked&&activeId!=null)HandleKey(m.WParam.ToInt32(),m.LParam!=IntPtr.Zero);return;}
         if(!probe&&m.Msg==ReloadMessage){Discover();return;}
         if(!probe&&(m.Msg==0x007e||(m.Msg==0x0219&&m.WParam.ToInt64()==7)))Detach(); // The next discovery resolves fresh physical bounds after a topology change.
         if(m.Msg==0x02b1){if(m.WParam.ToInt32()==7){locked=true;Enable(false);Idle();}if(m.WParam.ToInt32()==8){locked=false;Discover();}}
@@ -215,14 +238,10 @@ internal sealed class Host : NativeWindow,IDisposable
             uint got=GetRawInputData(m.LParam,0x10000003,input,ref len,hs);
             if(HasKeyboardPayload(got,hs) && Marshal.ReadInt32(input)==1){
                 var key=(Key)Marshal.PtrToStructure(IntPtr.Add(input,(int)hs),typeof(Key));int scan=key.scan+((key.flags&2)!=0?256:0);
-                if((key.flags&1)!=0){LayoutKey released;if(held.Remove(scan)&&glass.scans.TryGetValue(scan,out released))ReleaseKey(released);}
-                else {LayoutKey loc;if(glass.scans.TryGetValue(scan,out loc)&&held.Add(scan)){
-                    IntPtr desk=OpenInputDesktop(0,false,0x100);if(desk!=IntPtr.Zero){CloseDesktop(desk);Strike(loc);
-                    }else Idle();
-                }}
+                HandleKey(scan,(key.flags&1)!=0);
             }
         }
         base.WndProc(ref m);
     }
-    public void Dispose(){discovery.Dispose();Detach();surface.Dispose();library.Dispose();glass.Dispose();hole.Dispose();WTSUnRegisterSessionNotification(Handle);DestroyHandle();Marshal.FreeHGlobal(input);}
+    public void Dispose(){discovery.Dispose();Detach();if(imeGuard!=null){imeGuard.Dispose();imeGuard=null;}surface.Dispose();wormhole.Dispose();library.Dispose();glass.Dispose();hole.Dispose();WTSUnRegisterSessionNotification(Handle);DestroyHandle();Marshal.FreeHGlobal(input);}
 }
