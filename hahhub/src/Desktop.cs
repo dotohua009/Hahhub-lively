@@ -192,7 +192,7 @@ internal sealed class Host : NativeWindow,IDisposable
         int waitMs=frameInterval<18?(int)Math.Floor(nextFrame-now+.35):(int)Math.Ceiling(nextFrame-now);
         animation.Change(Math.Max(1,waitMs),-1);
     }
-    readonly Surface surface=new Surface(); readonly WormholeOverlay wormhole=new WormholeOverlay(); readonly Glass glass=new Glass();readonly BlackHole hole;readonly InkSplash ink;readonly SkillLibrary library;readonly SoundEngine sound;IKeyEffect effect;string effectId=Project.Id;
+    readonly Surface surface=new Surface(); readonly WormholeOverlay wormhole=new WormholeOverlay(); readonly Glass glass=new Glass();readonly BlackHole hole;readonly InkSplash ink;readonly SkillLibrary library;readonly SoundEngine sound;readonly AudioSpectrum spectrum;readonly Timer audioPoll=new Timer{Interval=40};IKeyEffect effect;string effectId=Project.Id;
     DesktopImeGuard imeGuard;
     readonly Stopwatch clock=Stopwatch.StartNew();double nextFrame,frameInterval=62.5;
     readonly System.Collections.Generic.HashSet<int> held=new System.Collections.Generic.HashSet<int>();
@@ -201,10 +201,24 @@ internal sealed class Host : NativeWindow,IDisposable
     string activeId;bool registered,locked;Rectangle bounds;
     readonly bool probe;public int Frames{get;private set;}
     public bool Drawing{get{return drawing;}}
-    public Host(bool offscreenProbe=false){probe=offscreenProbe;hole=new BlackHole(glass.data.pitch);ink=new InkSplash(glass.data);library=new SkillLibrary(glass,hole,ink);sound=probe?null:new SoundEngine();if(sound!=null)library.Fuse.OnBurst=k=>sound.PlayBurst(k);effect=glass;CreateHandle(new CreateParams{Caption=probe?"HAHHAN Effect Probe":"HAHHAN Glass Host",Style=unchecked((int)0x80000000),ExStyle=0x08000080});
+    public Host(bool offscreenProbe=false){probe=offscreenProbe;hole=new BlackHole(glass.data.pitch);ink=new InkSplash(glass.data);library=new SkillLibrary(glass,hole,ink);sound=probe?null:new SoundEngine();spectrum=probe?null:new AudioSpectrum();if(sound!=null)library.Fuse.OnBurst=k=>sound.PlayBurst(k);effect=glass;CreateHandle(new CreateParams{Caption=probe?"HAHHAN Effect Probe":"HAHHAN Glass Host",Style=unchecked((int)0x80000000),ExStyle=0x08000080});
         if(probe){bounds=new Rectangle(-30000,-30000,1920,720);return;}
         imeGuard=new DesktopImeGuard(Handle,HookKeyMessage);
+        audioPoll.Tick+=delegate{PollAudioReactive();};
         WTSRegisterSessionNotification(Handle,0);discovery.Interval=1500;discovery.Tick+=delegate{Discover();};Discover();discovery.Start();}
+    void PollAudioReactive(){
+        if(probe||spectrum==null||locked||activeId==null||!registered)return;
+        if(effect==library.Audio&&library.Audio.HasLiveAudio&&!drawing){
+            nextFrame=clock.Elapsed.TotalMilliseconds;
+            Draw();
+        }
+        if(surface.VideoPlayer!=IntPtr.Zero&&spectrum.HasRecentAudio(1200)){
+            float b,m,h,bt,lv;
+            spectrum.CopySnapshot(null,null,null,out b,out m,out h,out bt,out lv);
+            int packed=(Math.Min(255,(int)(b*255f)))|(Math.Min(255,(int)(m*255f))<<8)|(Math.Min(255,(int)(h*255f))<<16)|(Math.Min(255,(int)(bt*255f))<<24);
+            PostMessage(surface.VideoPlayer,VideoWindow.AudioMessage,(IntPtr)packed,IntPtr.Zero);
+        }
+    }
     public void ProbeStrike(int fps){if(!probe)throw new InvalidOperationException();glass.tuning.heal=1000;glass.tuning.delay=0;frameInterval=1000.0/fps;effect.Budget.SetRate(fps);Strike(glass.scans[30]);glass.Release(glass.scans[30]);if(!surface.DesktopOnly)throw new InvalidOperationException("桌面叠加窗口位置或样式不正确");}
     void Strike(LayoutKey loc){effect.Strike(loc);if(sound!=null)sound.PlayStrike(effectId,loc);if(surface.VideoPlayer!=IntPtr.Zero&&loc!=null){int zone=loc.x<.34f?0:loc.x<.66f?1:2;PostMessage(surface.VideoPlayer,VideoWindow.PulseMessage,(IntPtr)zone,(IntPtr)(sound!=null?sound.LastCombo:0));}if(!drawing){nextFrame=clock.Elapsed.TotalMilliseconds;Draw();}}
     void ReleaseKey(LayoutKey key){effect.Release(key);if(!drawing&&effect.Active){nextFrame=clock.Elapsed.TotalMilliseconds;Draw();}}
@@ -212,7 +226,7 @@ internal sealed class Host : NativeWindow,IDisposable
         if(RegisterRawInputDevices(new[]{d},1,(uint)Marshal.SizeOf(typeof(Device)))){registered=enable;if(imeGuard!=null)imeGuard.SetEnabled(enable);}
     }
     void Idle(){StopFrames();effect.Clear();held.Clear();surface.Hide();wormhole.Hide();}
-    void Detach(){Enable(false);Idle();surface.VideoPlayer=IntPtr.Zero;activeId=null;bounds=Rectangle.Empty;}
+    void Detach(){Enable(false);Idle();if(audioPoll.Enabled)audioPoll.Stop();if(spectrum!=null)spectrum.Stop();surface.VideoPlayer=IntPtr.Zero;activeId=null;bounds=Rectangle.Empty;}
     void Discover(){
         if(probe)return;
         try{
@@ -237,6 +251,9 @@ internal sealed class Host : NativeWindow,IDisposable
             effectId=string.IsNullOrEmpty(choice.Effect)?Project.Id:choice.Effect;
             IKeyEffect next=library.Select(choice.Effect);
             if(next!=effect){StopFrames();effect.Clear();surface.Hide();wormhole.Hide();effect=next;}
+            bool needAudio=spectrum!=null&&(effect==library.Audio||surface.VideoPlayer!=IntPtr.Zero);
+            if(needAudio){library.Audio.SetSource(spectrum);spectrum.Start();if(!audioPoll.Enabled)audioPoll.Start();}
+            else{library.Audio.SetSource(null);if(audioPoll.Enabled)audioPoll.Stop();if(spectrum!=null)spectrum.Stop();}
             surface.SetExcludeFromCapture(effect==library.Portal&&library.Portal.NeedsKeyboardCapture);
             if(effect==ink)ink.tuning=InkTuning.Read();
             if(effect==hole){hole.power=Project.HolePower();hole.rimColor=Project.RimColor(true);}
@@ -276,5 +293,5 @@ internal sealed class Host : NativeWindow,IDisposable
         }
         base.WndProc(ref m);
     }
-    public void Dispose(){discovery.Dispose();Detach();if(imeGuard!=null){imeGuard.Dispose();imeGuard=null;}if(sound!=null)sound.Dispose();surface.Dispose();wormhole.Dispose();library.Dispose();glass.Dispose();hole.Dispose();WTSUnRegisterSessionNotification(Handle);DestroyHandle();Marshal.FreeHGlobal(input);}
+    public void Dispose(){discovery.Dispose();audioPoll.Dispose();Detach();if(spectrum!=null)spectrum.Dispose();if(imeGuard!=null){imeGuard.Dispose();imeGuard=null;}if(sound!=null)sound.Dispose();surface.Dispose();wormhole.Dispose();library.Dispose();glass.Dispose();hole.Dispose();WTSUnRegisterSessionNotification(Handle);DestroyHandle();Marshal.FreeHGlobal(input);}
 }

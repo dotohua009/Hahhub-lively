@@ -183,6 +183,7 @@ internal sealed class VideoLink
 internal sealed class VideoWindow : Form
 {
     public const int PulseMessage = 0x8000 + 91;
+    public const int AudioMessage = 0x8000 + 92;
     const string VirtualHost = "wallpaper.hahhub.local";
 
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
@@ -196,6 +197,7 @@ internal sealed class VideoWindow : Form
     readonly Stopwatch loading = new Stopwatch();
     readonly Stopwatch pulseThrottle = Stopwatch.StartNew();
     long lastPulseMs = -1000;
+    long lastAudioMs = -1000;
     VideoLease lease;
     VideoLink currentLink;
     bool probing, hasPlayed, domReady;
@@ -252,6 +254,22 @@ internal sealed class VideoWindow : Form
                     int z = m.WParam.ToInt32();
                     int c = m.LParam.ToInt32();
                     try { controller.CoreWebView2.ExecuteScriptAsync("window.hahhubPulse&&window.hahhubPulse(" + z + "," + c + ")"); }
+                    catch { }
+                }
+            }
+            return;
+        }
+        if (m.Msg == AudioMessage) {
+            if (!IsDisposed && domReady && controller != null && currentLink != null && currentLink.IsHtmlWallpaper) {
+                long now = pulseThrottle.ElapsedMilliseconds;
+                if (now - lastAudioMs >= 33) {
+                    lastAudioMs = now;
+                    int p = m.WParam.ToInt32();
+                    string b = ((p & 255) / 255.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                    string mid = (((p >> 8) & 255) / 255.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                    string h = (((p >> 16) & 255) / 255.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                    string bt = (((p >> 24) & 255) / 255.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                    try { controller.CoreWebView2.ExecuteScriptAsync("window.hahhubAudio&&window.hahhubAudio(" + b + "," + mid + "," + h + "," + bt + ")"); }
                     catch { }
                 }
             }

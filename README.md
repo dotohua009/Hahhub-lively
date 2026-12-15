@@ -5,11 +5,25 @@
 
 hahhub 是为 IPI 84 透明屏键盘打造的 Windows x64 桌面交互工坊：将透明键盘屏变成实时响应按键的 60 FPS 动态特效与粒子画布，内置独立动态壁纸中心与 24 路低延迟立体声音效引擎，无需 Wallpaper Engine 即可一键体验。
 
-[下载最新 Windows x64 版 (v1.5.0)](https://github.com/dotohua009/Hahhub-lively/releases/latest/download/hahhub-windows-x64.zip) · [查看全部版本与演示视频 (Releases)](https://github.com/dotohua009/Hahhub-lively/releases) · [详细使用说明](hahhub/README.md) · [KeyBloom 旧版说明](KEYBLOOM.md)
+[下载最新 Windows x64 版 (v1.6.0)](https://github.com/dotohua009/Hahhub-lively/releases/latest/download/hahhub-windows-x64.zip) · [查看全部版本与演示视频 (Releases)](https://github.com/dotohua009/Hahhub-lively/releases) · [详细使用说明](hahhub/README.md) · [KeyBloom 旧版说明](KEYBLOOM.md)
 
 ---
 
 ## 最新效果与小资讯 · What's New
+
+### 🎵 v1.6.0 — 实时声音视觉化「声浪矩阵 / Audio Matrix」（精准匹配 IPI 84 物理 84 键！）
+- **Win32 WASAPI 零延迟系统音频采集 + 512 点 15 频段 FFT**：无需麦克风、零额外依赖，实时抓取电脑正在播放的一切音乐、电影与游戏声音，自动增益并精确映射到 IPI 84 从左到右 15 列物理键位；放歌时自动 60 FPS 全屏点亮，暂停静音后自动休眠 0% CPU。
+- **三种键区声音可视化风格一键切换**：
+  1. **逐键频谱（Key EQ）**：15 列 × 6 行实体透明键帽化作逐格跳动的赛博极光 LED 能量柱 + 重力缓落炽白峰顶条；
+  2. **流体声波（Aurora Wave）**：真实音频时域示波器双层极光波带横贯全屏 + 键帽轮廓共振；
+  3. **节拍星海（Beat Storm）**：重低音鼓点引爆全屏环形音浪与冲天粒子流。
+  - 支持 **律动灵敏度（50%–250%）**、**余韵拖尾** 与 **极光虹彩 / 自定义单色**，并且敲击任意实体按键的波纹会与当前音乐频谱实时物理叠加！
+- **动态壁纸全局音频鼓点联动**：复联 5 纯全屏绿焰粒子动态壁纸同步接入低音鼓点信号，听歌时绿焰火焰与 7280 颗粒子自动随音乐节拍翻涌爆发。
+- **高清有声演示视频**：前往 [Release v1.6.0 页面](https://github.com/dotohua009/Hahhub-lively/releases/tag/v1.6.0) 可直接观看与下载 1080P 有声演示视频 `hahhub_v160_audiomatrix_demo.mp4`。
+
+![hahhub v1.6.0 声浪矩阵 · 系统声音实时可视化精准匹配 IPI 84 物理 84 键](docs/audiomatrix-ui.png)
+
+![声浪矩阵三模式实机效果：逐键频谱 / 流体声波 / 节拍星海](docs/audiomatrix-modes.jpg)
 
 ### 🔥 v1.5.0 — 复联 5 纯全屏绿焰粒子 `I AM DOOM ⇄ I AM IRON MAN` & 全新「动态壁纸」中心
 - **纯全屏绿焰粒子动态壁纸（零分区、零边框、GPU 60 FPS）**：彻底摒弃拼贴分栏，整块 1920×720 屏幕为纯黑深渊 + **7280 颗实时物理发光粒子**（5200 颗主形体点云 + 1600 颗卷曲升腾绿焰流 + 480 颗按键爆裂火花）。待机与敲击呈现 **毁灭博士幽绿火焰面具 + `I AM DOOM`**；连续敲击爆发全屏冲击波，整屏数千颗绿焰粒子旋涡炸散并实时纳米重塑为 **钢铁侠红金发光头盔（冰蓝双眼）+ `I AM IRON MAN`**，停手后由幽绿魔焰缓缓重铸回毁灭博士！
@@ -42,14 +56,14 @@ hahhub 是为 IPI 84 透明屏键盘打造的 Windows x64 桌面交互工坊：�
 irm https://raw.githubusercontent.com/dotohua009/Hahhub-lively/main/install.ps1 | iex
 ```
 
-## 14 种按键特效一览
+## 15 种按键与声音可视化特效一览
 
 | 分类 | 内置特效 |
 | --- | --- |
 | 材质 | 流麻（Glitter Flow）、碎屏（Fracture）、泼墨（Ink Splash）、钻石切面（Prism） |
 | 气象 | 霜雾（Frost Fog）、风吹雪（Snowdrift）、冰刺（Frost Lance） |
 | 生物 | 触须（Tendrils）、蛛群（Silk Colony）、萌音弹跳（Pop Chime） |
-| 能量 | 黑洞（Black Hole）、方块连爆（Voxel Fuse）、悬戒传送门（Sling Portal）、绿焰秘术（Doom Surge） |
+| 能量 | 黑洞（Black Hole）、方块连爆（Voxel Fuse）、悬戒传送门（Sling Portal）、绿焰秘术（Doom Surge）、声浪矩阵（Audio Matrix） |
 
 ---
 

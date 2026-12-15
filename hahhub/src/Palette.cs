@@ -71,11 +71,12 @@ internal sealed partial class Studio {
         Get<Button>("CancelColor").Click+=delegate{CloseEditor();};
         Get<Button>("ApplyColor").Click+=delegate{
             try{
-                if(BodyColor||selectedId==SlingPortal.Id||selectedId==DoomSurge.Id){
+                if(BodyColor||selectedId==SlingPortal.Id||selectedId==DoomSurge.Id||selectedId==AudioMatrix.Id){
                     var next=SkillOptions.Read();
                     if(selectedId==Tendrils.Id){next.tendrilColor=chosenColor;next.rainbow=false;}
                     else if(selectedId==SlingPortal.Id)next.portalColor=chosenColor;
                     else if(selectedId==DoomSurge.Id)next.doomColor=chosenColor;
+                    else if(selectedId==AudioMatrix.Id){next.audioColor=chosenColor;next.audio.spectrumColor=false;Get<CheckBox>("AudioRainbow").IsChecked=false;}
                     else next.spiderColor=chosenColor;
                     next.Save();options=next;library.Configure(next);Get<CheckBox>("Spectrum").IsChecked=next.rainbow;
                 }else{

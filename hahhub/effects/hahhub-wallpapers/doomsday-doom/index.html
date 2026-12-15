@@ -150,7 +150,24 @@
     spawnBurst(baseX, baseY, ironNow ? 42 : 34, ironNow);
   }
 
+  let lastAudioBeatMs = -1e9;
   window.hahhubPulse = function (zone, combo) { triggerPulse(zone | 0, combo | 0); };
+  window.hahhubAudio = function (bass, mid, high, beat) {
+    const b = +bass || 0, m = +mid || 0, bt = +beat || 0;
+    energy = Math.min(1.6, Math.max(energy, b * 0.95 + m * 0.45));
+    const now = performance.now();
+    if (bt > 0.42 && now - lastAudioBeatMs > 240) {
+      lastAudioBeatMs = now;
+      const ironNow = morph > 0.48;
+      shockwaves.push({
+        x: 420 + Math.random() * 1080, y: 200 + Math.random() * 340,
+        r: 14, maxR: 540 + bt * 260, life: 0, maxLife: 0.65,
+        strength: 220 + bt * 260, iron: ironNow
+      });
+      if (shockwaves.length > 8) shockwaves.shift();
+      spawnBurst(960 + (Math.random() - 0.5) * 900, 380 + (Math.random() - 0.5) * 200, Math.round(16 + bt * 24), ironNow);
+    }
+  };
   window.hahhubSetMode = function (next) {
     const m = String(next || 'morph').toLowerCase();
     if (m === 'morph' || m === 'doom' || m === 'ironman') {

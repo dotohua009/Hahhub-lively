@@ -23,6 +23,8 @@ internal sealed partial class Studio
     readonly Glass glass=new Glass();
     readonly SkillLibrary library;SkillOptions options;
     readonly SoundEngine previewSound=new SoundEngine();SoundOptions soundOptions=new SoundOptions();bool updatingSound;
+    readonly AudioSpectrum previewSpectrum=new AudioSpectrum();
+    readonly DispatcherTimer audioPreviewPoll=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(45)};
     readonly WormholeOverlay previewWormhole=new WormholeOverlay();
     readonly BlackHole hole;readonly InkSplash ink;string selectedId=Project.Id;IKeyEffect effect;bool selecting,holeDirty,inkDirty;
     readonly DispatcherTimer preview=new DispatcherTimer(),status=new DispatcherTimer();
@@ -64,7 +66,7 @@ internal sealed partial class Studio
         Get<ImageView>("Tile").Source=ImageFile(Path.Combine(Project.Pack(),"thumbnail.jpg"));
         Get<ImageView>("HoleImage").Source=ImageFile(Path.Combine(Project.Base,"effects",BlackHole.Id,"thumbnail.jpg"));
         Get<ImageView>("InkImage").Source=ImageFile(Path.Combine(Project.Base,"effects",InkSplash.Id,"thumbnail.jpg"));
-        foreach(var item in new[]{new[]{"FrostImage","frost"},new[]{"TendrilImage","tendrils"},new[]{"SilkImage","silk"},new[]{"MemePopImage","memepop"},new[]{"FuseImage","fuse"},new[]{"PortalImage","portal"},new[]{"DoomSurgeImage","doomsurge"},new[]{"PrismImage","prism"},new[]{"FogImage","fog"},new[]{"SnowImage","snow"},new[]{"GlitterImage","glitter"}}){
+        foreach(var item in new[]{new[]{"FrostImage","frost"},new[]{"TendrilImage","tendrils"},new[]{"SilkImage","silk"},new[]{"MemePopImage","memepop"},new[]{"FuseImage","fuse"},new[]{"PortalImage","portal"},new[]{"DoomSurgeImage","doomsurge"},new[]{"AudioMatrixImage","audiomatrix"},new[]{"PrismImage","prism"},new[]{"FogImage","fog"},new[]{"SnowImage","snow"},new[]{"GlitterImage","glitter"}}){
             string thumb=Path.Combine(Project.Base,"effects","hahhub-materials","thumbnails",item[1]+".jpg");
             if(File.Exists(thumb))Get<ImageView>(item[0]).Source=ImageFile(thumb);
         }
@@ -95,7 +97,7 @@ internal sealed partial class Studio
             if(!fuseDelay.IsMouseCaptureWithin)SaveFuseDelay();
         };
         fuseDelay.AddHandler(Mouse.LostMouseCaptureEvent,new MouseEventHandler(delegate{SaveFuseDelay();}),true);
-        InitCategories();InitWeather();InitPortal();InitSound();InitWallpapers();
+        InitCategories();InitWeather();InitPortal();InitAudioMatrix();InitSound();InitWallpapers();
         ShowEffect(Project.ReadChoice().Effect);
         foreach(var entry in SkillLibrary.Entries)Get<RadioButton>(entry.tile).Checked+=delegate{
             if(selecting)return;
@@ -218,7 +220,7 @@ internal sealed partial class Studio
         hero.KeyUp+=delegate(object sender,KeyEventArgs e){var k=PreviewKey(e);if(k!=null){ReleasePreview(k);e.Handled=true;}};
         hero.LostKeyboardFocus+=delegate{effect.Clear();previewWormhole.Hide();};
         preview.Tick+=delegate{PreviewFrame();};status.Interval=TimeSpan.FromSeconds(2);status.Tick+=delegate{Refresh();};
-        window.Loaded+=delegate{Refresh();status.Start();};window.Closed+=delegate{preview.Stop();status.Stop();previewWormhole.Dispose();previewSound.Dispose();if(video!=null)video.Close();library.Dispose();glass.Dispose();hole.Dispose();ink.Clear();if(previewCover!=null)previewCover.Dispose();if(boardBackdrop!=null)boardBackdrop.Dispose();if(previewPixels!=null)previewPixels.Dispose();};
+        window.Loaded+=delegate{Refresh();status.Start();SyncAudioPreview();};window.Closed+=delegate{preview.Stop();status.Stop();audioPreviewPoll.Stop();previewSpectrum.Dispose();previewWormhole.Dispose();previewSound.Dispose();if(video!=null)video.Close();library.Dispose();glass.Dispose();hole.Dispose();ink.Clear();if(previewCover!=null)previewCover.Dispose();if(boardBackdrop!=null)boardBackdrop.Dispose();if(previewPixels!=null)previewPixels.Dispose();};
         UpdateTuning();UpdateRate();Note(UiText.T("Effects appear on the selected display."));
     }
     public void OpenPanel(){
@@ -244,8 +246,8 @@ internal sealed partial class Studio
                 if(window.WindowState!=WindowState.Minimized)restoreState=window.WindowState;
             };
             window.IsVisibleChanged+=delegate{
-                if(window.IsVisible){Refresh();status.Start();}
-                else{status.Stop();preview.Stop();previewWormhole.Hide();effect.Clear();Get<ImageView>("LivePreview").Source=null;}
+                if(window.IsVisible){Refresh();status.Start();SyncAudioPreview();}
+                else{status.Stop();audioPreviewPoll.Stop();previewSpectrum.Stop();preview.Stop();previewWormhole.Hide();effect.Clear();Get<ImageView>("LivePreview").Source=null;}
             };
             tray.Visible=true;
             try{Startup.Sync();}catch(Exception){}
@@ -529,7 +531,7 @@ internal sealed partial class Studio
     }
     string EffectName{get{return SkillLibrary.Find(selectedId).title;}}
     bool BodyColor{get{return selectedId==Tendrils.Id||selectedId==SilkColony.Id;}}
-    int SelectedColor{get{return selectedId==Tendrils.Id?options.tendrilColor:selectedId==SilkColony.Id?options.spiderColor:selectedId==SlingPortal.Id?options.portalColor:selectedId==DoomSurge.Id?options.doomColor:effect==hole?hole.rimColor:glass.rimColor;}}
+    int SelectedColor{get{return selectedId==Tendrils.Id?options.tendrilColor:selectedId==SilkColony.Id?options.spiderColor:selectedId==SlingPortal.Id?options.portalColor:selectedId==DoomSurge.Id?options.doomColor:selectedId==AudioMatrix.Id?options.audioColor:effect==hole?hole.rimColor:glass.rimColor;}}
     void UpdateSkillLabels(){
         var entry=SkillLibrary.Find(selectedId);Get<TextBlock>("EffectTitle").Text=UiText.T(entry.title);
         Get<TextBlock>("SkillHint").Text=entry.hint==""?"":UiText.T(entry.hint);
@@ -556,17 +558,92 @@ internal sealed partial class Studio
             Get<StackPanel>("HolePanel").Visibility=useHole?Visibility.Visible:Visibility.Collapsed;
             ShowWeatherControls();
             ShowPortalControls();
+            ShowAudioControls();
             Get<StackPanel>("FusePanel").Visibility=selectedId==VoxelFuse.Id?Visibility.Visible:Visibility.Collapsed;
             Get<StackPanel>("InkPanel").Visibility=useInk?Visibility.Visible:Visibility.Collapsed;
-            Get<Grid>("RimRow").Visibility=effect==glass||useHole||BodyColor||selectedId==SlingPortal.Id||selectedId==DoomSurge.Id?Visibility.Visible:Visibility.Collapsed;
-            Get<StackPanel>("SkillPanel").Visibility=entry.hint==""||selectedId==SlingPortal.Id?Visibility.Collapsed:Visibility.Visible;
+            Get<Grid>("RimRow").Visibility=effect==glass||useHole||BodyColor||selectedId==SlingPortal.Id||selectedId==DoomSurge.Id||selectedId==AudioMatrix.Id?Visibility.Visible:Visibility.Collapsed;
+            Get<StackPanel>("SkillPanel").Visibility=entry.hint==""||selectedId==SlingPortal.Id||selectedId==AudioMatrix.Id?Visibility.Collapsed:Visibility.Visible;
             Get<StackPanel>("PopWallpaperRow").Visibility=selectedId==MemePop.Id?Visibility.Visible:Visibility.Collapsed;
             Get<StackPanel>("DoomWallpaperRow").Visibility=selectedId==DoomSurge.Id?Visibility.Visible:Visibility.Collapsed;
             var toggle=Get<CheckBox>("Enhanced");toggle.Visibility=useInk||useHole?Visibility.Visible:Visibility.Collapsed;
             toggle.IsChecked=useHole?options.holeEnhanced:options.inkEnhanced;
             var spectrum=Get<CheckBox>("Spectrum");spectrum.Visibility=selectedId==Tendrils.Id?Visibility.Visible:Visibility.Collapsed;spectrum.IsChecked=options.rainbow;
             PaintSwatch();
+            SyncAudioPreview();
         }finally{selecting=false;}
+    }
+    void SyncAudioPreview(){
+        bool active=window.IsVisible&&window.Left>-10000&&selectedId==AudioMatrix.Id;
+        if(active){
+            library.Audio.SetSource(previewSpectrum);
+            previewSpectrum.Start();
+            if(!audioPreviewPoll.IsEnabled)audioPreviewPoll.Start();
+        }else{
+            if(audioPreviewPoll.IsEnabled)audioPreviewPoll.Stop();
+            previewSpectrum.Stop();
+            library.Audio.SetSource(null);
+        }
+    }
+    void InitAudioMatrix(){
+        audioPreviewPoll.Tick+=delegate{
+            if(selectedId==AudioMatrix.Id&&library.Audio.HasLiveAudio&&!preview.IsEnabled){
+                PreviewFrame();
+                if(effect.Active)preview.Start();
+            }
+        };
+        foreach(var item in new[]{Tuple.Create("AudioStyleSpectrum",0),Tuple.Create("AudioStyleWave",1),Tuple.Create("AudioStyleParticles",2)}){
+            var rb=Get<RadioButton>(item.Item1);
+            int st=item.Item2;
+            rb.Checked+=delegate{
+                if(selecting||effect!=library.Audio)return;
+                library.Audio.tuning.style=st;
+                SaveAudioMatrix();
+                var k=glass.scans[33];TestHit(k);ReleasePreview(k);
+            };
+        }
+        foreach(var name in new[]{"AudioSens","AudioTrail"}){
+            var sl=Get<Slider>(name);
+            sl.ValueChanged+=delegate{
+                if(selecting||effect!=library.Audio)return;
+                library.Audio.tuning.sensitivity=(int)Math.Round(Get<Slider>("AudioSens").Value);
+                library.Audio.tuning.trail=(int)Math.Round(Get<Slider>("AudioTrail").Value);
+                UpdateAudioLabels();
+                Note(UiText.T("Preview updated."));
+                if(!sl.IsMouseCaptureWithin)SaveAudioMatrix();
+            };
+            sl.AddHandler(Mouse.LostMouseCaptureEvent,new MouseEventHandler(delegate{if(!selecting&&effect==library.Audio)SaveAudioMatrix();}),true);
+        }
+        var rbBox=Get<CheckBox>("AudioRainbow");
+        rbBox.Click+=delegate{
+            if(selecting||effect!=library.Audio)return;
+            library.Audio.tuning.spectrumColor=rbBox.IsChecked==true;
+            SaveAudioMatrix();
+            var k=glass.scans[33];TestHit(k);ReleasePreview(k);
+        };
+    }
+    void ShowAudioControls(){
+        bool active=selectedId==AudioMatrix.Id;
+        Get<StackPanel>("AudioPanel").Visibility=active?Visibility.Visible:Visibility.Collapsed;
+        if(!active)return;
+        var a=library.Audio.tuning;
+        Get<RadioButton>(a.style==1?"AudioStyleWave":a.style==2?"AudioStyleParticles":"AudioStyleSpectrum").IsChecked=true;
+        Get<Slider>("AudioSens").Value=a.sensitivity;
+        Get<Slider>("AudioTrail").Value=a.trail;
+        Get<CheckBox>("AudioRainbow").IsChecked=a.spectrumColor;
+        UpdateAudioLabels();
+    }
+    void UpdateAudioLabels(){
+        Get<TextBlock>("AudioSensValue").Text=library.Audio.tuning.sensitivity+"%";
+        Get<TextBlock>("AudioTrailValue").Text=library.Audio.tuning.trail+"%";
+    }
+    void SaveAudioMatrix(){
+        if(effect!=library.Audio)return;
+        try{
+            var next=SkillOptions.Read();
+            var a=library.Audio.tuning.Copy();a.Clamp();
+            next.audio=a;next.Save();options=next;library.Configure(next);Host.NotifySettings();
+            Note(UiText.T("Settings saved."));
+        }catch(Exception error){library.Configure(options);ShowEffect(selectedId);Note(error.Message);}
     }
     void UpdateFuseLabel(){
         Get<TextBlock>("FuseDurationValue").Text=(library.Fuse.fuseMs/1000.0).ToString("0.00")+" s";
@@ -670,6 +747,7 @@ internal sealed partial class Studio
     void SaveSettings(){
         if(effect is WeatherScene){SaveWeather();return;}
         if(effect==library.Portal){SavePortal();return;}
+        if(effect==library.Audio){SaveAudioMatrix();return;}
         if(effect==library.Fuse){SaveFuseDelay();return;}
         if(effect==hole){Project.Atomic(Project.HolePowerPath,hole.power.ToString());holeDirty=false;}
         else if(effect==ink){ink.tuning.Save();inkDirty=false;}
