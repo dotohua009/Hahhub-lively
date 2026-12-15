@@ -1,13 +1,13 @@
 {
   "id": "doomsday-doom",
-  "title": "Avengers Doomsday · Doom & Iron Man",
-  "titleZh": "复联5 毁灭博士 · 面具下钢铁侠",
+  "title": "Avengers Doomsday · I AM DOOM / IRON MAN",
+  "titleZh": "复联5 · I AM DOOM ⇄ IRON MAN",
   "soundPack": "doomsday",
   "effectId": "hahhub-doomsurge",
   "entry": "index.html",
   "modes": [
-    { "id": "reveal", "label": "Mask Reveal (Doom -> Iron Man)", "labelZh": "绿焰揭面 (连击裂开毁灭面具露钢铁侠)" },
-    { "id": "stage",  "label": "3-Zone Battle Stage", "labelZh": "三区联动 (左绿焰 · 中裂甲 · 右钢铁侠)" },
-    { "id": "rdj",    "label": "RDJ Unmasking Meme", "labelZh": "名场面 (唐尼绿西装摘毁灭博士面具)" }
+    { "id": "morph",   "label": "Particle Morph (DOOM <-> IRON MAN)", "labelZh": "粒子演变" },
+    { "id": "doom",    "label": "Pure Emerald Flame DOOM",            "labelZh": "纯绿焰 DOOM" },
+    { "id": "ironman", "label": "Nanotech IRON MAN",                  "labelZh": "纳米 IRON MAN" }
   ]
 }

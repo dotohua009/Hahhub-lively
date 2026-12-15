@@ -16,7 +16,7 @@ internal sealed class SkillLibrary : IDisposable {
         new Entry(MemePop.Id,"Pop Chime","MemePopTile","Zoned Left / Center / Right comic bubbles & sound bursts designed to pair with dynamic character wallpapers."),
         new Entry(VoxelFuse.Id,"Voxel Fuse","FuseTile","Press nearby keys to plant charges and trigger a chain reaction."),
         new Entry(SlingPortal.Id,"Sling Portal","PortalTile","Tap to whip a ring of sparks. Hold to spin open a fiery portal with trailing embers."),
-        new Entry(DoomSurge.Id,"Doom Surge","DoomSurgeTile","Latverian emerald arcane runes & green lightning arcs. Rapid combo cracks Doom's mask into an Iron Man Arc-Reactor cyan & gold overload."),
+        new Entry(DoomSurge.Id,"Doom Surge","DoomSurgeTile","Full-screen fluid emerald flame plumes & sweeping fire embers. Rapid combo ignites an Iron Man crimson, gold & Arc-Reactor cyan nanotech storm."),
         new Entry(Prism.Id,"Prism","PrismTile","Hold a key to refract the background through its cap and switch facets.")
     };
     public static Entry Find(string id){return Array.Find(Entries,e=>e.id==id);}

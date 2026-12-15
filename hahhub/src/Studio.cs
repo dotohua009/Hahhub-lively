@@ -36,8 +36,7 @@ internal sealed partial class Studio
     string videoTargetId;
     VideoWindow video;
     List<WallpaperEntry> wallpapers=new List<WallpaperEntry>();
-    WallpaperEntry selectedWallpaper;
-    string selectedWallpaperMode="stage";
+    readonly Dictionary<string,string> wallpaperModes=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
     string runningWallpaperId;
     bool updatingSupport,updatingStartup,hostActive;
     WindowState restoreState=WindowState.Normal;
@@ -176,7 +175,7 @@ internal sealed partial class Studio
             UpdateSkillLabels();
             UpdateSoundLabels();
             UpdateWallpaperLabels();
-            Get<Button>("BackToEffect").Content=UiText.T(videoTile.IsChecked==true?"Back to video":"Back to effects");
+            Get<Button>("BackToEffect").Content=UiText.T(videoTile.IsChecked==true?"Back to wallpapers":"Back to effects");
             Get<Button>("PauseVideo").Content=UiText.T(video!=null&&video.Paused?"Resume":"Pause");
             var feedback=Get<TextBlock>("Feedback");feedback.Text=UiText.Retranslate(feedback.Text);
             var playback=Get<TextBlock>("VideoStatus");playback.Text=UiText.Retranslate(playback.Text);
@@ -265,11 +264,11 @@ internal sealed partial class Studio
         if(page=="SettingsView"){
             var qr=Get<ImageView>("DonationCode");
             if(qr.Source==null)qr.Source=ImageFile(Path.Combine(Project.Base,"donation.png"));
-            Get<Button>("BackToEffect").Content=Get<RadioButton>("VideoTile").IsChecked==true?UiText.T("Back to video"):UiText.T("Back to effects");
+            Get<Button>("BackToEffect").Content=Get<RadioButton>("VideoTile").IsChecked==true?UiText.T("Back to wallpapers"):UiText.T("Back to effects");
         }
         foreach(var view in new[]{"EffectView","SettingsView","VideoView"})Get<Grid>(view).Visibility=view==page?Visibility.Visible:Visibility.Collapsed;
         if(page=="SettingsView"){Refresh();CheckUpdates(false);}
-        if(page=="VideoView"){Refresh();Get<TextBox>("VideoUrl").Focus();}
+        if(page=="VideoView"){ReloadWallpapers();Refresh();}
         else Get<Button>(page=="SettingsView"?"BackToEffect":"Settings").Focus();
     }
     void UpdateControls(){
@@ -329,101 +328,176 @@ internal sealed partial class Studio
             if(session.IsDisposed&&video==session){video=null;runningWallpaperId=null;Get<Button>("StopVideo").IsEnabled=false;feedback.Text=session.Result;UpdateWallpaperButtons();}
         }catch(Exception e){feedback.Text=e.Message;Note(e.Message);UpdateWallpaperButtons();}
     }
+    ContextMenu DarkMenu(FrameworkElement anchor){
+        var menu=new ContextMenu{
+            PlacementTarget=anchor,
+            Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            VerticalOffset=4,
+            Style=(Style)window.Resources["DarkContextMenu"]
+        };
+        return menu;
+    }
+    Separator DarkSep(){return new Separator{Style=(Style)window.Resources["DarkMenuSeparator"]};}
+    static SolidColorBrush HexBrush(byte a,byte r,byte g,byte b){var br=new SolidColorBrush(System.Windows.Media.Color.FromArgb(a,r,g,b));br.Freeze();return br;}
+    string ModeFor(WallpaperEntry wp){
+        if(wp==null||wp.Modes==null||wp.Modes.Length==0)return null;
+        string saved;
+        if(wallpaperModes.TryGetValue(wp.Id,out saved)&&wp.Modes.Any(m=>Same(m.id,saved)))return saved;
+        wallpaperModes[wp.Id]=wp.Modes[0].id;
+        return wp.Modes[0].id;
+    }
     void LaunchPresetWallpaper(string id){
         if(video!=null&&video.IsWallpaperMode&&Same(runningWallpaperId,id)){video.Close();return;}
         ReloadWallpapers();
         var wp=wallpapers.FirstOrDefault(w=>Same(w.Id,id))??wallpapers.FirstOrDefault();
         if(wp==null){Note(UiText.T("No built-in wallpaper found."));return;}
-        selectedWallpaper=wp;
-        if(wp.Modes!=null&&wp.Modes.Length>0)selectedWallpaperMode=wp.Modes[0].id;
-        UpdateWallpaperLabels();
-        StartSelectedWallpaper(true);
+        StartWallpaperEntry(wp,true);
     }
     void InitWallpapers(){
         ReloadWallpapers();
-        Get<Button>("StartBuiltInWp").Click+=delegate{StartSelectedWallpaper(true);};
-        Get<Button>("StopBuiltInWp").Click+=delegate{if(video!=null)video.Close();};
         Get<Button>("BrowseLocalMedia").Click+=delegate{BrowseLocalWallpaper();};
+        Get<Button>("OpenWallpapersDir").Click+=delegate{
+            Directory.CreateDirectory(WallpaperCatalog.UserRoot);
+            Process.Start(new ProcessStartInfo(WallpaperCatalog.UserRoot){UseShellExecute=true});
+        };
         Get<Button>("LaunchChiikawaWp").Click+=delegate{LaunchPresetWallpaper("chiikawa-trio");};
         Get<Button>("LaunchDoomWp").Click+=delegate{LaunchPresetWallpaper("doomsday-doom");};
-        var pickBtn=Get<Button>("WallpaperPickBtn");
-        pickBtn.Click+=delegate{
-            ReloadWallpapers();
-            var menu=new ContextMenu{PlacementTarget=pickBtn,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
-            foreach(var wp in wallpapers){
-                var cap=wp;
-                var item=new MenuItem{Header=cap.DisplayTitle,IsChecked=selectedWallpaper!=null&&Same(selectedWallpaper.Id,cap.Id)};
-                item.Click+=delegate{
-                    selectedWallpaper=cap;
-                    if(cap.Modes!=null&&cap.Modes.Length>0)selectedWallpaperMode=cap.Modes[0].id;
-                    UpdateWallpaperLabels();
-                };
-                menu.Items.Add(item);
-            }
-            if(menu.Items.Count==0)menu.Items.Add(new MenuItem{Header=UiText.T("No built-in wallpaper found."),IsEnabled=false});
-            menu.Items.Add(new Separator());
-            var openDir=new MenuItem{Header=UiText.T("Open wallpapers folder…")};
-            openDir.Click+=delegate{
-                Directory.CreateDirectory(WallpaperCatalog.UserRoot);
-                Process.Start(new ProcessStartInfo(WallpaperCatalog.UserRoot){UseShellExecute=true});
-            };
-            menu.Items.Add(openDir);
-            pickBtn.ContextMenu=menu;menu.IsOpen=true;
-        };
-        var modeBtn=Get<Button>("WallpaperModeBtn");
-        modeBtn.Click+=delegate{
-            if(selectedWallpaper==null||selectedWallpaper.Modes==null||selectedWallpaper.Modes.Length==0)return;
-            var menu=new ContextMenu{PlacementTarget=modeBtn,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
-            foreach(var m in selectedWallpaper.Modes){
-                var cm=m;
-                string lbl=UiText.Chinese&&!string.IsNullOrEmpty(cm.labelZh)?cm.labelZh:(cm.label??cm.id);
-                var item=new MenuItem{Header=lbl,IsChecked=Same(selectedWallpaperMode,cm.id)};
-                item.Click+=async delegate{
-                    selectedWallpaperMode=cm.id;
-                    UpdateWallpaperLabels();
-                    if(video!=null&&video.IsWallpaperMode)await video.SetWallpaperMode(cm.id);
-                };
-                menu.Items.Add(item);
-            }
-            modeBtn.ContextMenu=menu;menu.IsOpen=true;
-        };
     }
     void ReloadWallpapers(){
-        wallpapers=WallpaperCatalog.List();
-        if(selectedWallpaper==null||!wallpapers.Any(w=>Same(w.Id,selectedWallpaper.Id)))
-            selectedWallpaper=wallpapers.FirstOrDefault(w=>Same(w.Id,"chiikawa-trio"))??wallpapers.FirstOrDefault();
-        if(selectedWallpaper!=null&&selectedWallpaper.Modes!=null&&selectedWallpaper.Modes.Length>0&&!selectedWallpaper.Modes.Any(m=>Same(m.id,selectedWallpaperMode)))
-            selectedWallpaperMode=selectedWallpaper.Modes[0].id;
-        UpdateWallpaperLabels();
-    }
-    void UpdateWallpaperLabels(){
-        var pickBtn=Get<Button>("WallpaperPickBtn");
-        pickBtn.Content=(selectedWallpaper==null?UiText.T("No built-in wallpaper found."):selectedWallpaper.DisplayTitle)+"  ▾";
-        var thumb=Get<ImageView>("WallpaperThumb");
-        thumb.Source=selectedWallpaper!=null&&!string.IsNullOrEmpty(selectedWallpaper.PreviewPath)&&File.Exists(selectedWallpaper.PreviewPath)?ImageFile(selectedWallpaper.PreviewPath):null;
-        var modeRow=Get<DockPanel>("WallpaperModeRow");
-        bool hasModes=selectedWallpaper!=null&&selectedWallpaper.Modes!=null&&selectedWallpaper.Modes.Length>0;
-        modeRow.Visibility=hasModes?Visibility.Visible:Visibility.Collapsed;
-        if(hasModes){
-            var cur=selectedWallpaper.Modes.FirstOrDefault(m=>Same(m.id,selectedWallpaperMode))??selectedWallpaper.Modes[0];
-            string lbl=UiText.Chinese&&!string.IsNullOrEmpty(cur.labelZh)?cur.labelZh:(cur.label??cur.id);
-            Get<Button>("WallpaperModeBtn").Content=lbl+"  ▾";
-        }
+        var raw=WallpaperCatalog.List();
+        // Order featured built-in wallpapers cleanly: Doomsday & Chiikawa side-by-side first, then custom entries
+        wallpapers=raw.OrderBy(w=>Same(w.Id,"doomsday-doom")?0:Same(w.Id,"chiikawa-trio")?1:2).ThenBy(w=>w.Id,StringComparer.OrdinalIgnoreCase).ToList();
+        foreach(var wp in wallpapers)ModeFor(wp);
+        RebuildWallpaperCards();
         UpdateWallpaperButtons();
     }
+    void UpdateWallpaperLabels(){
+        RebuildWallpaperCards();
+        UpdateWallpaperButtons();
+    }
+    void RebuildWallpaperCards(){
+        var grid=Get<System.Windows.Controls.Primitives.UniformGrid>("WallpaperCards");
+        if(grid==null)return;
+        grid.Children.Clear();
+        if(wallpapers.Count==0){
+            grid.Columns=1;
+            grid.Children.Add(new TextBlock{Text=UiText.T("No built-in wallpaper found."),Foreground=HexBrush(220,180,192,204),Margin=new Thickness(8,14,8,14)});
+            return;
+        }
+        grid.Columns=wallpapers.Count==1?1:2;
+        foreach(var entry in wallpapers){
+            var wp=entry;
+            bool isDoom=Same(wp.Id,"doomsday-doom");
+            bool isChi=Same(wp.Id,"chiikawa-trio");
+            bool isRunning=video!=null&&video.IsWallpaperMode&&Same(runningWallpaperId,wp.Id);
+            string activeMode=ModeFor(wp);
+
+            var accentFg=isDoom?HexBrush(255,116,255,176):(isChi?HexBrush(255,255,232,148):HexBrush(255,176,220,255));
+            var btnBg=isDoom?HexBrush(255,66,246,140):(isChi?HexBrush(255,255,226,136):HexBrush(255,196,222,242));
+            var btnFg=isDoom?HexBrush(255,8,28,16):HexBrush(255,34,30,22);
+            var activeBorder=isDoom?HexBrush(255,66,246,140):(isChi?HexBrush(255,255,220,115):HexBrush(255,140,206,255));
+
+            var card=new Border{
+                Margin=new Thickness(5,0,5,10),
+                Padding=new Thickness(11),
+                CornerRadius=new CornerRadius(11),
+                BorderThickness=new Thickness(isRunning?1.6:1),
+                BorderBrush=isRunning?activeBorder:HexBrush(92,126,148,170),
+                Background=isDoom?HexBrush(195,24,40,36):HexBrush(190,40,49,60)
+            };
+            var stack=new StackPanel();
+
+            // 1. Rounded Preview Thumbnail
+            var thumbBox=new Border{
+                Height=116,CornerRadius=new CornerRadius(8),ClipToBounds=true,
+                Background=HexBrush(255,10,16,20),
+                BorderBrush=isRunning?activeBorder:HexBrush(90,110,132,152),
+                BorderThickness=new Thickness(1)
+            };
+            if(!string.IsNullOrEmpty(wp.PreviewPath)&&File.Exists(wp.PreviewPath)){
+                thumbBox.Child=new ImageView{Source=ImageFile(wp.PreviewPath),Stretch=Stretch.UniformToFill};
+            }else{
+                thumbBox.Child=new TextBlock{Text=wp.DisplayTitle,Foreground=HexBrush(180,190,204,218),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+            }
+            stack.Children.Add(thumbBox);
+
+            // 2. Title + concise tagline
+            stack.Children.Add(new TextBlock{
+                Text=wp.DisplayTitle,FontSize=14.5,FontWeight=FontWeights.SemiBold,Foreground=accentFg,
+                Margin=new Thickness(2,9,2,2),TextTrimming=TextTrimming.CharacterEllipsis
+            });
+            string desc=isDoom?UiText.T("Full-screen emerald flame particles morphing I AM DOOM <-> I AM IRON MAN · 17 SFX"):
+                isChi?UiText.T("Interactive Chiikawa / Hachiware / Usagi live stage · 22 voice clips"):
+                UiText.T("Custom interactive wallpaper");
+            stack.Children.Add(new TextBlock{
+                Text=desc,FontSize=11.5,Foreground=HexBrush(215,186,198,210),
+                Margin=new Thickness(2,0,2,7),TextTrimming=TextTrimming.CharacterEllipsis
+            });
+
+            // 3. Inline mode selector pills (visible directly on the card, zero dropdown needed!)
+            if(wp.Modes!=null&&wp.Modes.Length>0){
+                var modeBar=new WrapPanel{Margin=new Thickness(0,0,0,8)};
+                foreach(var m in wp.Modes){
+                    var cm=m;
+                    bool sel=Same(activeMode,cm.id);
+                    string lbl=UiText.Chinese&&!string.IsNullOrEmpty(cm.labelZh)?cm.labelZh:(cm.label??cm.id);
+                    var pill=new Button{
+                        Content=lbl,FontSize=11,Padding=new Thickness(8,3,8,3),Margin=new Thickness(0,0,5,4),
+                        Background=sel?(isDoom?HexBrush(215,28,96,62):(isChi?HexBrush(215,102,84,42):HexBrush(215,52,88,120))):HexBrush(130,34,44,56),
+                        BorderBrush=sel?activeBorder:HexBrush(85,112,130,148),
+                        Foreground=sel?HexBrush(255,248,252,255):HexBrush(215,186,198,210),
+                        FontWeight=sel?FontWeights.SemiBold:FontWeights.Normal
+                    };
+                    pill.Click+=async delegate{
+                        wallpaperModes[wp.Id]=cm.id;
+                        RebuildWallpaperCards();
+                        if(video!=null&&video.IsWallpaperMode&&Same(runningWallpaperId,wp.Id))await video.SetWallpaperMode(cm.id);
+                    };
+                    modeBar.Children.Add(pill);
+                }
+                stack.Children.Add(modeBar);
+            }
+
+            // 4. Independent Apply / Stop action buttons
+            var actions=new DockPanel{Margin=new Thickness(0,2,0,0)};
+            var applyBtn=new Button{
+                Content=UiText.T(isRunning?"Running · Click to stop":"Apply wallpaper"),
+                Padding=new Thickness(13,6,13,6),FontSize=12.5,FontWeight=FontWeights.SemiBold,
+                Background=isRunning?HexBrush(210,180,58,72):btnBg,
+                BorderBrush=isRunning?HexBrush(255,240,120,136):btnBg,
+                Foreground=isRunning?HexBrush(255,255,248,248):btnFg
+            };
+            applyBtn.Click+=delegate{
+                if(video!=null&&video.IsWallpaperMode&&Same(runningWallpaperId,wp.Id))video.Close();
+                else StartWallpaperEntry(wp,true);
+            };
+            actions.Children.Add(applyBtn);
+            if(isRunning){
+                var tag=new TextBlock{
+                    Text="● "+UiText.T("Active"),Foreground=activeBorder,FontSize=11.5,FontWeight=FontWeights.SemiBold,
+                    VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(8,0,2,0)
+                };
+                DockPanel.SetDock(tag,Dock.Right);
+                actions.Children.Insert(0,tag);
+            }
+            stack.Children.Add(actions);
+
+            card.Child=stack;
+            grid.Children.Add(card);
+        }
+    }
     void UpdateWallpaperButtons(){
-        bool active=video!=null;
         bool chiActive=video!=null&&video.IsWallpaperMode&&Same(runningWallpaperId,"chiikawa-trio");
         bool doomActive=video!=null&&video.IsWallpaperMode&&Same(runningWallpaperId,"doomsday-doom");
-        Get<Button>("StopBuiltInWp").IsEnabled=active;
         Get<Button>("LaunchChiikawaWp").Content=UiText.T(chiActive?"Stop wallpaper":"Launch Chiikawa Trio wallpaper");
         Get<Button>("LaunchDoomWp").Content=UiText.T(doomActive?"Stop wallpaper":"Launch Doomsday wallpaper");
+        if(Get<Grid>("VideoView").IsVisible)RebuildWallpaperCards();
     }
-    void StartSelectedWallpaper(bool syncSound){
-        if(selectedWallpaper==null){Note(UiText.T("No built-in wallpaper found."));return;}
-        if(syncSound&&!string.IsNullOrEmpty(selectedWallpaper.SoundPack)){
+    void StartWallpaperEntry(WallpaperEntry wp,bool syncSound){
+        if(wp==null){Note(UiText.T("No built-in wallpaper found."));return;}
+        if(syncSound&&!string.IsNullOrEmpty(wp.SoundPack)){
             soundOptions.enabled=true;
-            soundOptions.pack=selectedWallpaper.SoundPack;
+            soundOptions.pack=wp.SoundPack;
             if(soundOptions.volume<20)soundOptions.volume=80;
             updatingSound=true;
             try{Get<CheckBox>("SoundEnabled").IsChecked=true;Get<Slider>("SoundVolume").Value=soundOptions.volume;}
@@ -431,8 +505,8 @@ internal sealed partial class Studio
             previewSound.ReloadPacks();
             SaveSound(false);
         }
-        var link=VideoLink.FromWallpaper(selectedWallpaper,selectedWallpaperMode);
-        StartVideoLink(link,selectedWallpaper.Id);
+        var link=VideoLink.FromWallpaper(wp,ModeFor(wp));
+        StartVideoLink(link,wp.Id);
     }
     void BrowseLocalWallpaper(){
         var dlg=new Microsoft.Win32.OpenFileDialog{
@@ -663,14 +737,14 @@ internal sealed partial class Studio
         var packBtn=Get<Button>("SoundPackBtn");
         packBtn.Click+=delegate{
             try{
-                var menu=new ContextMenu{PlacementTarget=packBtn,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+                var menu=DarkMenu(packBtn);
                 foreach(var pid in SoundEngine.ListPacks()){
                     string captureId=pid;
                     var item=new MenuItem{Header=SoundPackTitle(captureId),IsChecked=string.Equals(soundOptions.pack,captureId,StringComparison.OrdinalIgnoreCase)};
                     item.Click+=delegate{soundOptions.pack=captureId;previewSound.ReloadPacks();SaveSound(true);};
                     menu.Items.Add(item);
                 }
-                menu.Items.Add(new Separator());
+                menu.Items.Add(DarkSep());
                 var openDir=new MenuItem{Header=UiText.T("Open sound packs folder…")};
                 openDir.Click+=delegate{
                     Directory.CreateDirectory(SoundEngine.UserSoundsRoot);
@@ -741,7 +815,7 @@ internal sealed partial class Studio
     static bool Same(string a,string b){return string.Equals(a,b,StringComparison.OrdinalIgnoreCase);}
     void ChooseOutput(Button anchor,bool forVideo){
         try{
-            var saved=Project.ReadChoice();var menu=new ContextMenu{PlacementTarget=anchor,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+            var saved=Project.ReadChoice();var menu=DarkMenu(anchor);
             foreach(var screen in Choices(saved)){
                 var item=new MenuItem{Header=screen.ToString(),IsChecked=Same(screen.Id,(forVideo?videoTargetId:pendingId)??saved.Id),IsEnabled=forVideo?screen.Usable:!screen.Mirrored};
                 item.Click+=delegate{if(forVideo)videoTargetId=screen.Id;else pendingId=screen.Id;Refresh();};menu.Items.Add(item);

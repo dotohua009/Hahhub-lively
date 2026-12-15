@@ -1,53 +1,56 @@
 # hahhub
 
-hahhub turns a transparent keyboard display into a live surface for your keystrokes. Press a key on an IPI 84 and ice grows from the keycap edge, spiders follow the seams, or a black hole pulls the picture inward. You can also cast video to the keyboard display and use the same effects on the moving picture.
+> **⚠️ 重要声明 / Notice**  
+> **本项目并非开源项目（Not Open Source）**，所有页面展示、程序功能、动态壁纸、特效与音视频演示**仅供个人学习交流与日常整活娱乐，绝不商用、绝不售卖、禁止任何形式的二次打包贩卖或商业用途**。部分整活演示涉及的影视/动漫角色形象与音效素材版权均归原版权方所有。
 
-[Download for Windows x64](https://github.com/dotohua009/Hahhub-lively/releases/latest/download/hahhub-windows-x64.zip) · [Releases](https://github.com/dotohua009/Hahhub-lively/releases) · [Source and build instructions](hahhub/) · [简体中文](#简体中文)
+hahhub 是为 IPI 84 透明屏键盘打造的 Windows x64 桌面交互工坊：将透明键盘屏变成实时响应按键的 60 FPS 动态特效与粒子画布，内置独立动态壁纸中心与 24 路低延迟立体声音效引擎，无需 Wallpaper Engine 即可一键体验。
+
+[下载最新 Windows x64 版 (v1.5.0)](https://github.com/dotohua009/Hahhub-lively/releases/latest/download/hahhub-windows-x64.zip) · [查看全部版本与演示视频 (Releases)](https://github.com/dotohua009/Hahhub-lively/releases) · [详细使用说明](hahhub/README.md) · [KeyBloom 旧版说明](KEYBLOOM.md)
+
+---
+
+## 最新效果与小资讯 · What's New
+
+### 🔥 v1.5.0 — 复联 5 纯全屏绿焰粒子 `I AM DOOM ⇄ I AM IRON MAN` & 全新「动态壁纸」中心
+- **纯全屏绿焰粒子动态壁纸（零分区、零边框、GPU 60 FPS）**：彻底摒弃拼贴分栏，整块 1920×720 屏幕为纯黑深渊 + **7280 颗实时物理发光粒子**（5200 颗主形体点云 + 1600 颗卷曲升腾绿焰流 + 480 颗按键爆裂火花）。待机与敲击呈现 **毁灭博士幽绿火焰面具 + `I AM DOOM`**；连续敲击爆发全屏冲击波，整屏数千颗绿焰粒子旋涡炸散并实时纳米重塑为 **钢铁侠红金发光头盔（冰蓝双眼）+ `I AM IRON MAN`**，停手后由幽绿魔焰缓缓重铸回毁灭博士！
+- **「绿焰秘术 / Doom Surge」流体火焰粒子灯效**：升级为纯全屏流淌感幽绿火焰与升腾热火星，按住键位持续涌出卷曲绿焰，高速连击瞬间引爆红金与冰蓝方舟反应堆纳米粒子风暴，并配套 **17 条复联 5 & 钢铁侠原声音效**。
+- **「动态壁纸」中心升级（原「视频上屏」更名）**：将 **「复联5 · I AM DOOM ⇄ IRON MAN」** 与 **「吉伊卡哇 · 乌萨奇三小只」** 拆分为各自独立的**可视化预览卡片**，每张卡片内置模式切换胶囊与独立「应用壁纸 / 停止」按钮，不再挤在下拉列表里；下方完整保留 B 站 / MP4 视频链接与本地 MP4 / GIF / HTML 导入。
+- **全程序下拉菜单深色毛玻璃重塑**：显示器选择、音效包选择等全部弹出菜单告别 Windows 默认灰白样式，统一为深青灰渐变圆角毛玻璃悬浮菜单 + 发光圆点选中指示。
+- **高清有声演示视频**：前往 [Release v1.5.0 页面](https://github.com/dotohua009/Hahhub-lively/releases/tag/v1.5.0) 可直接查看与下载最新 1080P 有声演示视频 `hahhub_v150_doomsday_demo.mp4`。
+
+![复联5 纯全屏绿焰粒子 I AM DOOM ⇄ I AM IRON MAN 三态实机效果](docs/doomsday-particles.jpg)
+
+![hahhub v1.5.0 全新「动态壁纸」独立卡片界面](docs/live-wallpapers-ui.png)
+
+![hahhub v1.5.0 绿焰秘术按键灯效与 60 FPS 音效面板](docs/doomsurge-ui.png)
+
+### 🐾 v1.3.0 — 60 FPS 并行渲染、24 路低延迟音效 & 吉伊卡哇三小只联动
+- 底层重构为多线程 60 FPS 直写渲染管线，并全面升级 13 款特效视觉质感（真 RGB 棱镜色散、黑洞多普勒亮弧、流麻六芒星芒、触手双高光等）。
+- 自研 24 路低延迟非托管固定内存 Win32 立体声混音引擎（彻底解决高频连击掉音问题），内置 **22 条吉伊卡哇（左吉伊 / 中小八 / 右乌萨奇）原声**、漫画气泡特效「萌音弹跳」及原生内置三小只动态壁纸。
+
+### 🌀 v1.2.0 — 奇异博士「悬戒传送门」与键位三层校准
+- 完整保留「悬戒传送门」（长按扩张吞没全屏、相邻火环融合、多键秘术法阵、1:1 原生像素跨屏透视与虫洞叠加）、键位三层独立校准（键帽 / 轴体 / 轴芯）、开机自启与桌面输入法防误触。
+
+---
 
 ## PowerShell 一行安装 · Windows x64
 
-打开 PowerShell，复制下面一行，粘贴后按回车。安装完成后，从桌面打开 **hahhub**。手动升级前，先从托盘退出旧版。
-
-Paste this line into PowerShell and press Enter. It downloads the current release, verifies the package and installs it for your Windows user.
+打开 PowerShell，复制下面一行，粘贴后按回车。安装完成后，从桌面打开 **hahhub**。  
+旧版用户（v1.0–v1.4）可直接在软件内打开 **设置 → 软件更新 → 检查更新** 一键原地升级，自动保留键位校准与偏好设置。
 
 ```powershell
 irm https://raw.githubusercontent.com/dotohua009/Hahhub-lively/main/install.ps1 | iex
 ```
 
-![Weather library in hahhub with Frost Fog running in the software preview](docs/hahhub-studio.png)
+## 14 种按键特效一览
 
-## Effects and video
-
-| Library | Effects |
+| 分类 | 内置特效 |
 | --- | --- |
-| Materials | Glitter Flow, Fracture, Ink Splash, Prism |
-| Weather | Frost Fog, Snowdrift, Frost Lance |
-| Creatures | Tendrils, Silk Colony, Pop Chime |
-| Energy | Black Hole, Voxel Fuse, Sling Portal, Doom Surge |
+| 材质 | 流麻（Glitter Flow）、碎屏（Fracture）、泼墨（Ink Splash）、钻石切面（Prism） |
+| 气象 | 霜雾（Frost Fog）、风吹雪（Snowdrift）、冰刺（Frost Lance） |
+| 生物 | 触须（Tendrils）、蛛群（Silk Colony）、萌音弹跳（Pop Chime） |
+| 能量 | 黑洞（Black Hole）、方块连爆（Voxel Fuse）、悬戒传送门（Sling Portal）、绿焰秘术（Doom Surge） |
 
-Tap different sides of the keyboard to draw the reflective liquid across the board. Hold a key to frost its surface, grow an irregular cluster of ice spikes, or weave a web that draws spiders through the gaps. Voxel Fuse lets you set the delay before nearby blocks set each other off.
+---
 
-- **Doom Surge & Avengers: Doomsday Live Theme (v1.4.0)** adds an emerald Latverian arcane rune & branching green-lightning key effect that overloads into an Iron Man Arc-Reactor cyan & gold burst on rapid combos, paired with the built-in **Avengers Doomsday · Doom & Iron Man** interactive wallpaper (3 modes: *Mask Reveal* where rapid typing splits Doctor Doom's metal mask open to reveal Tony Stark's HUD underneath, *3-Zone Battle Stage*, and *RDJ Unmasking*) and a 17-clip Left/Center/Right Doomsday & Iron Man voice/SFX pack.
-- **Pop Chime & Built-in Live Wallpapers (v1.3.0)** adds a low-latency 24-voice stereo audio mixer (with per-effect DSP sounds, spatial key panning, combo pitch bounce, and bundled Left/Center/Right Chiikawa Trio voice packs), comic sound bubbles, plus native built-in & local MP4/WebM/GIF/HTML dynamic wallpapers directly inside hahhub—no Wallpaper Engine required—that pulse live with your keystrokes.
-- **Sling Portal** whips open a fiery Doctor Strange-style ring of sparks around the pressed key. Hold any key to continuously expand the portal across the entire keyboard display, merge touching rings, or press multiple distant keys to form an Eldritch spell array. Supports 1:1 native-pixel cross-display peeking with accretion-disk rotational edge blur, soft cut-edge feathering, an optional welding-arc wormhole overlay on the other display (keyboard-mapped by default, random optional, desktop-only guard), and desktop IME suppression.
-- **Fracture** starts a crack at the calibrated switch position. Hold to extend it, press a nearby key to influence its path, and release to let it heal in reverse after an adjustable delay.
-- **Black Hole** pulls the live image into a rotating, irregular opening. Adjacent keys merge their holes. Hold for about 4.7 seconds to swallow the display, then release to let the picture return.
-- **Ink Splash** sprays while you hold a key. Most droplets bounce off the keycap and a few escape. Adjust spray range and how long the ink takes to clear after release.
-- **Edge glow** lets you pick independent colors for Fracture and Black Hole.
-- **Video Cast** plays a Bilibili video page or a direct MP4, WebM or M4V link on one selected extended display. Playback controls stay in hahhub. The active effect samples the video while third-party wallpaper sampling is paused.
-
-## Get started
-
-1. Extract the Windows ZIP and run `powershell -ExecutionPolicy Bypass -File .\install.ps1` from its folder. Video playback uses Microsoft Edge WebView2 Runtime.
-2. Open **hahhub**, select the keyboard display and choose **Enable effects**. In **Settings → Keyboard alignment**, align the keycap, switch housing and stem outlines to the physical keyboard. Save adjustments for the whole layout or an individual key on the selected display. You can choose any extended display by name.
-3. Minimize or close the panel to keep it in the system tray. Double-click the **H** icon to reopen it, or use **Quit hahhub** to stop the app and its renderer.
-
-Choose **Settings → Language** for English or 简体中文. **Settings → Updates** checks the public update channel and installs a verified package in place. Display selection, effect settings and language are kept across updates.
-
-## 简体中文
-
-hahhub 是为透明屏键盘制作的 Windows 桌面程序。1.4.0 收录 14 种效果，分为材质、气象、生物和能量：全新加入复联 5（《Avengers: Doomsday》）主题套件——「绿焰秘术 / Doom Surge」能量按键灯效（幽绿六芒秘术符文、跨键高压绿电弧与升腾绿焰，连续敲击会裂开毁灭博士面具爆发出面具下钢铁侠方舟反应堆的冰蓝红金过载）、「复联5 毁灭博士 · 面具下钢铁侠」内置三模式联动动态壁纸（连击实时裂开金属面具露出托尼·斯塔克 HUD、三区战力舞台、唐尼摘面具名场面，支持一键开启与自动切音效）以及 17 条左/中/右三区复联 5 与钢铁侠原声音效包；完整保留 1.3.0 的 60 FPS 并行渲染、24 路低延迟非托管固定内存音效引擎、吉伊卡哇三小只内置动态壁纸与「萌音弹跳」、1.2.0 的「悬戒传送门」、键位三层校准、视频上屏与应用内一键更新。
-
-[下载 Windows x64 版](https://github.com/dotohua009/Hahhub-lively/releases/latest/download/hahhub-windows-x64.zip) · [中文使用说明](hahhub/README.md) · [KeyBloom「键下生花」旧版壁纸、下载与说明](KEYBLOOM.md)
-
-Developed by **HAHHAN**. Licensed under GPL-3.0. [Third-party notices](hahhub/NOTICE.md)
+> **再次提醒**：本页面所有成品、创意动态壁纸、粒子特效与演示视频均为 **个人学习与整活分享，非开源项目，绝不商用、绝不售卖**。仅供同好免费下载自用体验，切勿用于任何商业盈利或售卖用途。

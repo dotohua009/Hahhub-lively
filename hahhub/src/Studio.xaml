@@ -78,6 +78,35 @@
  </ControlTemplate></Setter.Value></Setter>
 </Style>
 <Style TargetType="RadioButton"><Setter Property="Foreground" Value="#EAECF0"/><Setter Property="Margin" Value="0,8,14,0"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Cursor" Value="Hand"/></Style>
+<Style x:Key="DarkMenuSeparator" TargetType="Separator">
+ <Setter Property="Margin" Value="8,5"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Separator"><Border Height="1" Background="#3A5B738C"/></ControlTemplate></Setter.Value></Setter>
+</Style>
+<Style x:Key="DarkMenuItem" TargetType="MenuItem">
+ <Setter Property="Foreground" Value="#E6EFF8"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,1"/>
+ <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+  <Border x:Name="ItemBg" CornerRadius="7" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="10,7,14,7">
+   <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Ellipse x:Name="Dot" Width="7" Height="7" Fill="#53FF9E" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Hidden"/>
+    <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+   </Grid>
+  </Border>
+  <ControlTemplate.Triggers>
+   <Trigger Property="IsChecked" Value="True"><Setter TargetName="Dot" Property="Visibility" Value="Visible"/><Setter TargetName="ItemBg" Property="Background" Value="#4A3F5D78"/><Setter TargetName="ItemBg" Property="BorderBrush" Value="#558BB5DA"/><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+   <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemBg" Property="Background" Value="#684A6784"/><Setter TargetName="ItemBg" Property="BorderBrush" Value="#7A9EC6E8"/><Setter Property="Foreground" Value="#FFFFFF"/></Trigger>
+   <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".42"/></Trigger>
+  </ControlTemplate.Triggers>
+ </ControlTemplate></Setter.Value></Setter>
+</Style>
+<Style x:Key="DarkContextMenu" TargetType="ContextMenu">
+ <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="HasDropShadow" Value="False"/><Setter Property="ItemContainerStyle" Value="{StaticResource DarkMenuItem}"/>
+ <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
+  <Border Margin="6,4,10,12" Padding="5" CornerRadius="11" BorderBrush="#6684A4C0" BorderThickness="1" MinWidth="176">
+   <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Offset="0" Color="#F4233140"/><GradientStop Offset="1" Color="#F417202B"/></LinearGradientBrush></Border.Background>
+   <Border.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.52" Color="#000000"/></Border.Effect>
+   <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+  </Border>
+ </ControlTemplate></Setter.Value></Setter>
+</Style>
 </Window.Resources>
 <Grid><Grid x:Name="ShellContent"><Grid.ColumnDefinitions><ColumnDefinition Width="176"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Border x:Name="Backdrop" Grid.ColumnSpan="2" Background="{StaticResource ShellTint}" IsHitTestVisible="False"/>
@@ -120,7 +149,7 @@
 <RadioButton x:Name="DoomSurgeTile" Style="{StaticResource NavigationItem}" GroupName="Effect" Padding="8,6" Margin="0,3,0,0" AutomationProperties.Name="{DynamicResource 'Doom Surge'}"><StackPanel Orientation="Horizontal" Width="112"><Image x:Name="DoomSurgeImage" Width="34" Height="30" Stretch="UniformToFill"/><TextBlock Text="{DynamicResource 'Doom Surge'}" FontWeight="SemiBold" Margin="10,0,0,0"/></StackPanel></RadioButton>
 </StackPanel>
 <Border Height="1" Background="#373A40" Margin="0,12,0,9"/>
-<RadioButton x:Name="VideoTile" Style="{StaticResource NavigationItem}" GroupName="Effect" Padding="8,7" AutomationProperties.Name="{DynamicResource 'Video Cast'}"><StackPanel Orientation="Horizontal" Width="112"><Grid Width="34" Height="28"><Path Data="M3,5 H29 V22 H3 Z M11,25 H21" Stroke="#B8C8DE" StrokeThickness="1.5"/><Path Data="M13,9 L20,13.5 L13,18 Z" Fill="#D9E5F3"/></Grid><TextBlock Text="{DynamicResource 'Video Cast'}" FontWeight="SemiBold" Margin="10,0,0,0"/></StackPanel></RadioButton></StackPanel></ScrollViewer></DockPanel></Border>
+<RadioButton x:Name="VideoTile" Style="{StaticResource NavigationItem}" GroupName="Effect" Padding="8,7" AutomationProperties.Name="{DynamicResource 'Live Wallpapers'}"><StackPanel Orientation="Horizontal" Width="112"><Grid Width="34" Height="28"><Path Data="M3,5 H29 V22 H3 Z M11,25 H21" Stroke="#B8C8DE" StrokeThickness="1.5"/><Path Data="M13,9 L20,13.5 L13,18 Z" Fill="#D9E5F3"/></Grid><TextBlock Text="{DynamicResource 'Live Wallpapers'}" FontWeight="SemiBold" Margin="10,0,0,0"/></StackPanel></RadioButton></StackPanel></ScrollViewer></DockPanel></Border>
 <Grid x:Name="EffectView" Grid.Column="1" Margin="26,45,26,18"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="12"/><RowDefinition Height="*"/><RowDefinition Height="14"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 <Grid><StackPanel><TextBlock x:Name="EffectTitle" Text="{DynamicResource 'Fracture'}" FontSize="31" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource 'IPI 84   /   Keyboard effects'}" Margin="1,4,0,0" Foreground="#B2B6BE" FontSize="13"/></StackPanel>
 <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" MaxWidth="330"><StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
@@ -197,32 +226,34 @@
 </StackPanel></Border></Grid>
 <Grid Grid.Row="5" Margin="0,14,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="#C5C9D0" FontSize="12" Margin="0,0,10,0" AutomationProperties.LiveSetting="Polite"/><Button Grid.Column="1" x:Name="Save" Content="{DynamicResource 'Save'}" Margin="0,0,8,0"/><Button Grid.Column="2" x:Name="Apply" Content="{DynamicResource 'Enable effects'}" Foreground="#24272D" Background="#CEDFEB" BorderBrush="#E3EFF8" FontWeight="SemiBold"/></Grid>
 </Grid>
-<Grid x:Name="VideoView" Grid.Column="1" Visibility="Collapsed" Margin="26,45,26,18">
-<Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-<DockPanel><Button x:Name="VideoTarget" DockPanel.Dock="Right" Content="{DynamicResource 'Select display'}" VerticalAlignment="Center" Padding="12,6" AutomationProperties.Name="{DynamicResource 'Video display'}"/><TextBlock Text="{DynamicResource 'Video Cast'}" FontSize="31" FontWeight="SemiBold"/></DockPanel>
-<Border Grid.Row="1" Background="{StaticResource PaneFill}" BorderBrush="{StaticResource PaneEdge}" BorderThickness="1" CornerRadius="11" Padding="18,16" Margin="0,16,0,0">
+<Grid x:Name="VideoView" Grid.Column="1" Visibility="Collapsed" Margin="26,42,26,16">
+<Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<DockPanel Margin="0,0,0,10"><Button x:Name="VideoTarget" DockPanel.Dock="Right" Content="{DynamicResource 'Select display'}" VerticalAlignment="Center" Padding="12,6" AutomationProperties.Name="{DynamicResource 'Video display'}"/><StackPanel><TextBlock Text="{DynamicResource 'Live Wallpapers'}" FontSize="29" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource 'Apply each interactive wallpaper independently, or cast any video link / local file.'}" Foreground="#B2BCC8" FontSize="12" Margin="1,2,0,0"/></StackPanel></DockPanel>
+<ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,2,0,10">
 <StackPanel>
-<TextBlock Text="{DynamicResource 'Built-in &amp; local wallpapers'}" FontSize="16" FontWeight="SemiBold"/>
-<Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="168"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Border Grid.Column="0" Height="64" CornerRadius="8" Background="#1D222A" BorderBrush="#4C5A6A" BorderThickness="1" ClipToBounds="True"><Image x:Name="WallpaperThumb" Stretch="UniformToFill"/></Border>
-<StackPanel Grid.Column="2" VerticalAlignment="Center">
-<DockPanel Margin="0,0,0,7"><Button x:Name="WallpaperPickBtn" DockPanel.Dock="Right" Content="Chiikawa Trio  ▾" Padding="10,4" FontSize="12"/><TextBlock Text="{DynamicResource 'Wallpaper'}" Foreground="#C5CED8" VerticalAlignment="Center"/></DockPanel>
-<DockPanel x:Name="WallpaperModeRow"><Button x:Name="WallpaperModeBtn" DockPanel.Dock="Right" Content="Stage  ▾" Padding="10,4" FontSize="12"/><TextBlock Text="{DynamicResource 'Scene mode'}" Foreground="#C5CED8" VerticalAlignment="Center"/></DockPanel>
-</StackPanel></Grid>
-<TextBlock Text="{DynamicResource 'Interactive wallpaper works without Wallpaper Engine and pulses with left / center / right keypresses.'}" Foreground="#B5BBC4" TextWrapping="Wrap" FontSize="12" Margin="0,10,0,0"/>
-<WrapPanel Margin="0,12,0,0">
-<Button x:Name="StartBuiltInWp" Content="{DynamicResource 'Start wallpaper'}" Foreground="#24272D" Background="#FFE699" BorderBrush="#FFF3CC" FontWeight="SemiBold" Margin="0,0,8,0"/>
-<Button x:Name="BrowseLocalMedia" Content="{DynamicResource 'Local MP4 / GIF…'}" Margin="0,0,8,0"/>
-<Button x:Name="StopBuiltInWp" Content="{DynamicResource 'Stop'}" IsEnabled="False"/>
-</WrapPanel>
-</StackPanel></Border>
-<Border Grid.Row="2" Background="{StaticResource PaneFill}" BorderBrush="{StaticResource PaneEdge}" BorderThickness="1" CornerRadius="11" Padding="18,16" Margin="0,12,0,0">
-<StackPanel><TextBlock Text="{DynamicResource 'Video link'}" FontSize="16" FontWeight="SemiBold"/>
-<TextBox x:Name="VideoUrl" AutomationProperties.Name="{DynamicResource 'Video link'}" Background="#202328" Foreground="#F1F2F4" CaretBrush="White" BorderBrush="#69717C" BorderThickness="1" Padding="10,8" Margin="0,9,0,6" FontSize="14" VerticalContentAlignment="Center" MaxLength="8192"/>
-<TextBlock Text="{DynamicResource 'Paste a Bilibili link or a direct MP4, WebM or M4V URL. Press Enter to cast.'}" Foreground="#B5BBC4" TextWrapping="Wrap" FontSize="12"/>
-<StackPanel Orientation="Horizontal" Margin="0,11,0,0"><CheckBox x:Name="FillVideo" Content="{DynamicResource 'Fill screen (crop edges)'}" IsChecked="True" Foreground="#D3DAE4" VerticalContentAlignment="Center"/><CheckBox x:Name="MuteVideo" Content="{DynamicResource 'Mute'}" IsChecked="True" Foreground="#D3DAE4" Margin="14,0,0,0" VerticalContentAlignment="Center"/></StackPanel>
-<StackPanel Orientation="Horizontal" Margin="0,14,0,0"><Button x:Name="StartVideo" Content="{DynamicResource 'Cast video'}" Foreground="#24272D" Background="#CEDFEB" BorderBrush="#E3EFF8" FontWeight="SemiBold"/><Button x:Name="PauseVideo" Content="{DynamicResource 'Pause'}" Margin="9,0,0,0" IsEnabled="False"/><Button x:Name="StopVideo" Content="{DynamicResource 'Stop'}" Margin="9,0,0,0" IsEnabled="False"/></StackPanel>
-<TextBlock x:Name="VideoStatus" Text="{DynamicResource 'Ready to cast'}" Margin="0,12,0,0" Foreground="#C4CDD9" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/></StackPanel></Border></Grid>
+<DockPanel Margin="0,0,0,8">
+<StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+<Button x:Name="BrowseLocalMedia" Content="{DynamicResource 'Local MP4 / GIF…'}" Padding="10,4" FontSize="12" Margin="0,0,6,0"/>
+<Button x:Name="OpenWallpapersDir" Content="{DynamicResource 'Open wallpapers folder…'}" Padding="10,4" FontSize="12"/>
+</StackPanel>
+<TextBlock Text="{DynamicResource 'Built-in interactive wallpapers'}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+</DockPanel>
+<UniformGrid x:Name="WallpaperCards" Columns="2" Margin="-5,0,-5,0"/>
+</StackPanel></ScrollViewer>
+<Border Grid.Row="2" Background="{StaticResource PaneFill}" BorderBrush="{StaticResource PaneEdge}" BorderThickness="1" CornerRadius="11" Padding="16,12">
+<StackPanel><DockPanel><TextBlock x:Name="VideoStatus" DockPanel.Dock="Right" Text="{DynamicResource 'Ready to cast'}" Foreground="#B8CADC" FontSize="12" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/><TextBlock Text="{DynamicResource 'Video link'}" FontSize="15" FontWeight="SemiBold"/></DockPanel>
+<TextBox x:Name="VideoUrl" AutomationProperties.Name="{DynamicResource 'Video link'}" Background="#202328" Foreground="#F1F2F4" CaretBrush="White" BorderBrush="#69717C" BorderThickness="1" Padding="10,7" Margin="0,7,0,5" FontSize="13" VerticalContentAlignment="Center" MaxLength="8192"/>
+<DockPanel Margin="0,3,0,0">
+<StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+<Button x:Name="StartVideo" Content="{DynamicResource 'Cast video'}" Foreground="#24272D" Background="#CEDFEB" BorderBrush="#E3EFF8" FontWeight="SemiBold" Padding="13,6"/>
+<Button x:Name="PauseVideo" Content="{DynamicResource 'Pause'}" Margin="7,0,0,0" Padding="11,6" IsEnabled="False"/>
+<Button x:Name="StopVideo" Content="{DynamicResource 'Stop'}" Margin="7,0,0,0" Padding="11,6" IsEnabled="False"/>
+</StackPanel>
+<StackPanel VerticalAlignment="Center">
+<StackPanel Orientation="Horizontal"><CheckBox x:Name="FillVideo" Content="{DynamicResource 'Fill screen (crop edges)'}" IsChecked="True" Foreground="#D3DAE4" VerticalContentAlignment="Center" FontSize="12"/><CheckBox x:Name="MuteVideo" Content="{DynamicResource 'Mute'}" IsChecked="True" Foreground="#D3DAE4" Margin="14,0,0,0" VerticalContentAlignment="Center" FontSize="12"/></StackPanel>
+<TextBlock Text="{DynamicResource 'Paste a Bilibili link or a direct MP4, WebM or M4V URL. Press Enter to cast.'}" Foreground="#A8B3C0" TextWrapping="Wrap" FontSize="11.5" Margin="0,3,10,0"/>
+</StackPanel></DockPanel>
+</StackPanel></Border></Grid>
 <Grid x:Name="SettingsView" Grid.Column="1" Visibility="Collapsed" Margin="26,45,26,18">
 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
 <DockPanel><Button x:Name="BackToEffect" Content="{DynamicResource 'Back to effects'}" DockPanel.Dock="Right" VerticalAlignment="Center" Padding="12,6"/><TextBlock Text="{DynamicResource 'Settings'}" FontSize="31" FontWeight="SemiBold"/></DockPanel>
