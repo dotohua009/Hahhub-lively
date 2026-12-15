@@ -22,6 +22,7 @@ internal sealed partial class Studio
     public readonly Window window;
     readonly Glass glass=new Glass();
     readonly SkillLibrary library;SkillOptions options;
+    readonly SoundEngine previewSound=new SoundEngine();SoundOptions soundOptions=new SoundOptions();bool updatingSound;
     readonly WormholeOverlay previewWormhole=new WormholeOverlay();
     readonly BlackHole hole;readonly InkSplash ink;string selectedId=Project.Id;IKeyEffect effect;bool selecting,holeDirty,inkDirty;
     readonly DispatcherTimer preview=new DispatcherTimer(),status=new DispatcherTimer();
@@ -34,6 +35,9 @@ internal sealed partial class Studio
     string pendingId;
     string videoTargetId;
     VideoWindow video;
+    List<WallpaperEntry> wallpapers=new List<WallpaperEntry>();
+    WallpaperEntry selectedWallpaper;
+    string selectedWallpaperMode="stage";
     bool updatingSupport,updatingStartup,hostActive;
     WindowState restoreState=WindowState.Normal;
     bool exiting,checking,installing;
@@ -60,7 +64,7 @@ internal sealed partial class Studio
         Get<ImageView>("Tile").Source=ImageFile(Path.Combine(Project.Pack(),"thumbnail.jpg"));
         Get<ImageView>("HoleImage").Source=ImageFile(Path.Combine(Project.Base,"effects",BlackHole.Id,"thumbnail.jpg"));
         Get<ImageView>("InkImage").Source=ImageFile(Path.Combine(Project.Base,"effects",InkSplash.Id,"thumbnail.jpg"));
-        foreach(var item in new[]{new[]{"FrostImage","frost"},new[]{"TendrilImage","tendrils"},new[]{"SilkImage","silk"},new[]{"FuseImage","fuse"},new[]{"PortalImage","portal"},new[]{"PrismImage","prism"},new[]{"FogImage","fog"},new[]{"SnowImage","snow"},new[]{"GlitterImage","glitter"}}){
+        foreach(var item in new[]{new[]{"FrostImage","frost"},new[]{"TendrilImage","tendrils"},new[]{"SilkImage","silk"},new[]{"MemePopImage","memepop"},new[]{"FuseImage","fuse"},new[]{"PortalImage","portal"},new[]{"PrismImage","prism"},new[]{"FogImage","fog"},new[]{"SnowImage","snow"},new[]{"GlitterImage","glitter"}}){
             string thumb=Path.Combine(Project.Base,"effects","hahhub-materials","thumbnails",item[1]+".jpg");
             if(File.Exists(thumb))Get<ImageView>(item[0]).Source=ImageFile(thumb);
         }
@@ -91,7 +95,7 @@ internal sealed partial class Studio
             if(!fuseDelay.IsMouseCaptureWithin)SaveFuseDelay();
         };
         fuseDelay.AddHandler(Mouse.LostMouseCaptureEvent,new MouseEventHandler(delegate{SaveFuseDelay();}),true);
-        InitCategories();InitWeather();InitPortal();
+        InitCategories();InitWeather();InitPortal();InitSound();InitWallpapers();
         ShowEffect(Project.ReadChoice().Effect);
         foreach(var entry in SkillLibrary.Entries)Get<RadioButton>(entry.tile).Checked+=delegate{
             if(selecting)return;
@@ -169,6 +173,8 @@ internal sealed partial class Studio
             catch(Exception error){(UiText.Chinese?chinese:english).IsChecked=true;MessageBox.Show(window,error.Message,window.Title);return;}
             UiText.Apply(window);
             UpdateSkillLabels();
+            UpdateSoundLabels();
+            UpdateWallpaperLabels();
             Get<Button>("BackToEffect").Content=UiText.T(videoTile.IsChecked==true?"Back to video":"Back to effects");
             Get<Button>("PauseVideo").Content=UiText.T(video!=null&&video.Paused?"Resume":"Pause");
             var feedback=Get<TextBlock>("Feedback");feedback.Text=UiText.Retranslate(feedback.Text);
@@ -205,14 +211,14 @@ internal sealed partial class Studio
         hero.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
             hero.Focus();var pt=e.GetPosition(Get<Canvas>("BoardPlane"));
             mouseKey=glass.data.keys.FirstOrDefault(k=>k.cap.Contains((float)pt.X+boardWorld.X,(float)pt.Y+boardWorld.Y));
-            if(mouseKey!=null){hero.CaptureMouse();TestHit(mouseKey);}};
+            if(mouseKey!=null){hero.CaptureMouse();TestHitMouse(mouseKey);}};
         hero.MouseLeftButtonUp+=delegate{if(mouseKey!=null){ReleasePreview(mouseKey);mouseKey=null;}hero.ReleaseMouseCapture();};
         hero.LostMouseCapture+=delegate{if(mouseKey!=null){ReleasePreview(mouseKey);mouseKey=null;}};
         hero.KeyDown+=delegate(object sender,KeyEventArgs e){if(e.IsRepeat||e.Key==Key.Tab)return;var k=PreviewKey(e);if(k!=null){TestHit(k);e.Handled=true;}};
         hero.KeyUp+=delegate(object sender,KeyEventArgs e){var k=PreviewKey(e);if(k!=null){ReleasePreview(k);e.Handled=true;}};
         hero.LostKeyboardFocus+=delegate{effect.Clear();previewWormhole.Hide();};
         preview.Tick+=delegate{PreviewFrame();};status.Interval=TimeSpan.FromSeconds(2);status.Tick+=delegate{Refresh();};
-        window.Loaded+=delegate{Refresh();status.Start();};window.Closed+=delegate{preview.Stop();status.Stop();previewWormhole.Dispose();if(video!=null)video.Close();library.Dispose();glass.Dispose();hole.Dispose();ink.Clear();if(previewCover!=null)previewCover.Dispose();if(boardBackdrop!=null)boardBackdrop.Dispose();if(previewPixels!=null)previewPixels.Dispose();};
+        window.Loaded+=delegate{Refresh();status.Start();};window.Closed+=delegate{preview.Stop();status.Stop();previewWormhole.Dispose();previewSound.Dispose();if(video!=null)video.Close();library.Dispose();glass.Dispose();hole.Dispose();ink.Clear();if(previewCover!=null)previewCover.Dispose();if(boardBackdrop!=null)boardBackdrop.Dispose();if(previewPixels!=null)previewPixels.Dispose();};
         UpdateTuning();UpdateRate();Note(UiText.T("Effects appear on the selected display."));
     }
     public void OpenPanel(){
@@ -295,23 +301,140 @@ internal sealed partial class Studio
         try{await available.Start();exiting=true;Program.StopHost();Application.Current.Shutdown();}
         catch(Exception){installing=false;updateMessage="Update could not be installed. Retry when ready.";UpdateControls();}
     }
-    async void StartVideo(){
+    void StartVideo(){
         var feedback=Get<TextBlock>("VideoStatus");
         try{
             var link=VideoLink.Parse(Get<TextBox>("VideoUrl").Text);
+            StartVideoLink(link);
+        }catch(Exception e){feedback.Text=e.Message;}
+    }
+    async void StartVideoLink(VideoLink link){
+        var feedback=Get<TextBlock>("VideoStatus");
+        try{
             string id=videoTargetId??Project.ReadChoice().Id;
-            var target=Displays.Connected().FirstOrDefault(x=>Same(x.Id,id)&&x.Usable);
+            var screens=Displays.Connected();
+            var target=screens.FirstOrDefault(x=>Same(x.Id,id)&&x.Usable);
+            if(target==null&&link.IsLocal)target=screens.FirstOrDefault(x=>x.Usable&&!x.Primary)??screens.FirstOrDefault(x=>x.Usable);
             if(target==null)throw new InvalidOperationException(UiText.T("Select a connected, extended display."));
             if(Project.ReadChoice().Enabled)Program.EnsureHost();
             if(video!=null)video.Close();
             var pause=Get<Button>("PauseVideo");
-            var session=new VideoWindow(target,s=>{feedback.Text=s;pause.IsEnabled=video!=null&&video.CanPause;pause.Content=video!=null&&video.Paused?UiText.T("Resume"):UiText.T("Pause");}){
+            var session=new VideoWindow(target,s=>{feedback.Text=s;pause.IsEnabled=video!=null&&video.CanPause;pause.Content=video!=null&&video.Paused?UiText.T("Resume"):UiText.T("Pause");UpdateWallpaperButtons();}){
                 FillScreen=Get<CheckBox>("FillVideo").IsChecked==true,Muted=Get<CheckBox>("MuteVideo").IsChecked==true};video=session;
-            session.FormClosed+=delegate{if(video==session){video=null;Get<Button>("StopVideo").IsEnabled=false;pause.IsEnabled=false;pause.Content=UiText.T("Pause");feedback.Text=session.Result;}};
-            Get<Button>("StopVideo").IsEnabled=true;feedback.Text=target.DisplayName+UiText.T(" · Loading video…");
+            session.FormClosed+=delegate{if(video==session){video=null;Get<Button>("StopVideo").IsEnabled=false;pause.IsEnabled=false;pause.Content=UiText.T("Pause");feedback.Text=session.Result;UpdateWallpaperButtons();}};
+            Get<Button>("StopVideo").IsEnabled=true;UpdateWallpaperButtons();
+            feedback.Text=target.DisplayName+UiText.T(" · Loading video…");
             await session.Play(link);
-            if(session.IsDisposed&&video==session){video=null;Get<Button>("StopVideo").IsEnabled=false;feedback.Text=session.Result;}
-        }catch(Exception e){feedback.Text=e.Message;}
+            if(session.IsDisposed&&video==session){video=null;Get<Button>("StopVideo").IsEnabled=false;feedback.Text=session.Result;UpdateWallpaperButtons();}
+        }catch(Exception e){feedback.Text=e.Message;Note(e.Message);UpdateWallpaperButtons();}
+    }
+    void InitWallpapers(){
+        ReloadWallpapers();
+        Get<Button>("StartBuiltInWp").Click+=delegate{StartSelectedWallpaper(true);};
+        Get<Button>("StopBuiltInWp").Click+=delegate{if(video!=null)video.Close();};
+        Get<Button>("BrowseLocalMedia").Click+=delegate{BrowseLocalWallpaper();};
+        Get<Button>("LaunchChiikawaWp").Click+=delegate{
+            if(video!=null&&video.IsWallpaperMode){video.Close();return;}
+            ReloadWallpapers();
+            var chi=wallpapers.FirstOrDefault(w=>string.Equals(w.Id,"chiikawa-trio",StringComparison.OrdinalIgnoreCase))??wallpapers.FirstOrDefault();
+            if(chi==null){Note(UiText.T("No built-in wallpaper found."));return;}
+            selectedWallpaper=chi;UpdateWallpaperLabels();
+            StartSelectedWallpaper(true);
+        };
+        var pickBtn=Get<Button>("WallpaperPickBtn");
+        pickBtn.Click+=delegate{
+            ReloadWallpapers();
+            var menu=new ContextMenu{PlacementTarget=pickBtn,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+            foreach(var wp in wallpapers){
+                var cap=wp;
+                var item=new MenuItem{Header=cap.DisplayTitle,IsChecked=selectedWallpaper!=null&&Same(selectedWallpaper.Id,cap.Id)};
+                item.Click+=delegate{
+                    selectedWallpaper=cap;
+                    if(cap.Modes!=null&&cap.Modes.Length>0)selectedWallpaperMode=cap.Modes[0].id;
+                    UpdateWallpaperLabels();
+                };
+                menu.Items.Add(item);
+            }
+            if(menu.Items.Count==0)menu.Items.Add(new MenuItem{Header=UiText.T("No built-in wallpaper found."),IsEnabled=false});
+            menu.Items.Add(new Separator());
+            var openDir=new MenuItem{Header=UiText.T("Open wallpapers folder…")};
+            openDir.Click+=delegate{
+                Directory.CreateDirectory(WallpaperCatalog.UserRoot);
+                Process.Start(new ProcessStartInfo(WallpaperCatalog.UserRoot){UseShellExecute=true});
+            };
+            menu.Items.Add(openDir);
+            pickBtn.ContextMenu=menu;menu.IsOpen=true;
+        };
+        var modeBtn=Get<Button>("WallpaperModeBtn");
+        modeBtn.Click+=delegate{
+            if(selectedWallpaper==null||selectedWallpaper.Modes==null||selectedWallpaper.Modes.Length==0)return;
+            var menu=new ContextMenu{PlacementTarget=modeBtn,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+            foreach(var m in selectedWallpaper.Modes){
+                var cm=m;
+                string lbl=UiText.Chinese&&!string.IsNullOrEmpty(cm.labelZh)?cm.labelZh:(cm.label??cm.id);
+                var item=new MenuItem{Header=lbl,IsChecked=Same(selectedWallpaperMode,cm.id)};
+                item.Click+=async delegate{
+                    selectedWallpaperMode=cm.id;
+                    UpdateWallpaperLabels();
+                    if(video!=null&&video.IsWallpaperMode)await video.SetWallpaperMode(cm.id);
+                };
+                menu.Items.Add(item);
+            }
+            modeBtn.ContextMenu=menu;menu.IsOpen=true;
+        };
+    }
+    void ReloadWallpapers(){
+        wallpapers=WallpaperCatalog.List();
+        if(selectedWallpaper==null||!wallpapers.Any(w=>Same(w.Id,selectedWallpaper.Id)))
+            selectedWallpaper=wallpapers.FirstOrDefault(w=>Same(w.Id,"chiikawa-trio"))??wallpapers.FirstOrDefault();
+        if(selectedWallpaper!=null&&selectedWallpaper.Modes!=null&&selectedWallpaper.Modes.Length>0&&!selectedWallpaper.Modes.Any(m=>Same(m.id,selectedWallpaperMode)))
+            selectedWallpaperMode=selectedWallpaper.Modes[0].id;
+        UpdateWallpaperLabels();
+    }
+    void UpdateWallpaperLabels(){
+        var pickBtn=Get<Button>("WallpaperPickBtn");
+        pickBtn.Content=(selectedWallpaper==null?UiText.T("No built-in wallpaper found."):selectedWallpaper.DisplayTitle)+"  ▾";
+        var thumb=Get<ImageView>("WallpaperThumb");
+        thumb.Source=selectedWallpaper!=null&&!string.IsNullOrEmpty(selectedWallpaper.PreviewPath)&&File.Exists(selectedWallpaper.PreviewPath)?ImageFile(selectedWallpaper.PreviewPath):null;
+        var modeRow=Get<DockPanel>("WallpaperModeRow");
+        bool hasModes=selectedWallpaper!=null&&selectedWallpaper.Modes!=null&&selectedWallpaper.Modes.Length>0;
+        modeRow.Visibility=hasModes?Visibility.Visible:Visibility.Collapsed;
+        if(hasModes){
+            var cur=selectedWallpaper.Modes.FirstOrDefault(m=>Same(m.id,selectedWallpaperMode))??selectedWallpaper.Modes[0];
+            string lbl=UiText.Chinese&&!string.IsNullOrEmpty(cur.labelZh)?cur.labelZh:(cur.label??cur.id);
+            Get<Button>("WallpaperModeBtn").Content=lbl+"  ▾";
+        }
+        UpdateWallpaperButtons();
+    }
+    void UpdateWallpaperButtons(){
+        bool active=video!=null;
+        Get<Button>("StopBuiltInWp").IsEnabled=active;
+        Get<Button>("LaunchChiikawaWp").Content=UiText.T(video!=null&&video.IsWallpaperMode?"Stop wallpaper":"Launch Chiikawa Trio wallpaper");
+    }
+    void StartSelectedWallpaper(bool syncSound){
+        if(selectedWallpaper==null){Note(UiText.T("No built-in wallpaper found."));return;}
+        if(syncSound&&!string.IsNullOrEmpty(selectedWallpaper.SoundPack)){
+            soundOptions.enabled=true;
+            soundOptions.pack=selectedWallpaper.SoundPack;
+            if(soundOptions.volume<20)soundOptions.volume=80;
+            updatingSound=true;
+            try{Get<CheckBox>("SoundEnabled").IsChecked=true;Get<Slider>("SoundVolume").Value=soundOptions.volume;}
+            finally{updatingSound=false;}
+            previewSound.ReloadPacks();
+            SaveSound(false);
+        }
+        var link=VideoLink.FromWallpaper(selectedWallpaper,selectedWallpaperMode);
+        StartVideoLink(link);
+    }
+    void BrowseLocalWallpaper(){
+        var dlg=new Microsoft.Win32.OpenFileDialog{
+            Title=UiText.T("Local MP4 / GIF…"),
+            Filter="Live Wallpapers (*.mp4;*.webm;*.m4v;*.gif;*.webp;*.html)|*.mp4;*.webm;*.m4v;*.gif;*.webp;*.html|All Files (*.*)|*.*"
+        };
+        if(dlg.ShowDialog(window)==true){
+            try{StartVideoLink(VideoLink.FromLocalMedia(dlg.FileName));}
+            catch(Exception e){Get<TextBlock>("VideoStatus").Text=e.Message;Note(e.Message);}
+        }
     }
     void InitCategories(){
         var tabs=Get<Panel>("CategoryTabs");
@@ -355,6 +478,7 @@ internal sealed partial class Studio
             Get<StackPanel>("InkPanel").Visibility=useInk?Visibility.Visible:Visibility.Collapsed;
             Get<Grid>("RimRow").Visibility=effect==glass||useHole||BodyColor||selectedId==SlingPortal.Id?Visibility.Visible:Visibility.Collapsed;
             Get<StackPanel>("SkillPanel").Visibility=entry.hint==""||selectedId==SlingPortal.Id?Visibility.Collapsed:Visibility.Visible;
+            Get<StackPanel>("PopWallpaperRow").Visibility=selectedId==MemePop.Id?Visibility.Visible:Visibility.Collapsed;
             var toggle=Get<CheckBox>("Enhanced");toggle.Visibility=useInk||useHole?Visibility.Visible:Visibility.Collapsed;
             toggle.IsChecked=useHole?options.holeEnhanced:options.inkEnhanced;
             var spectrum=Get<CheckBox>("Spectrum");spectrum.Visibility=selectedId==Tendrils.Id?Visibility.Visible:Visibility.Collapsed;spectrum.IsChecked=options.rainbow;
@@ -478,7 +602,78 @@ internal sealed partial class Studio
         var key=e.Key==Key.System?e.SystemKey:e.Key;uint vk=MapVirtualKey((uint)KeyInterop.VirtualKeyFromKey(key),4);
         int scan=(int)(vk&255)+((vk>>8)==0xe0?256:0);LayoutKey k;return glass.scans.TryGetValue(scan,out k)?k:null;
     }
-    void TestHit(LayoutKey k){effect.Strike(k);if(!preview.IsEnabled){PreviewFrame();if(effect.Active)preview.Start();}}
+    string SoundPackTitle(string id){
+        if(string.IsNullOrEmpty(id)||string.Equals(id,"effect",StringComparison.OrdinalIgnoreCase))return UiText.T("Follow effect");
+        var meta=SoundEngine.ReadPackMeta(id);
+        if(meta!=null){
+            string t=UiText.Chinese&&!string.IsNullOrEmpty(meta.titleZh)?meta.titleZh:meta.title;
+            if(!string.IsNullOrEmpty(t))return t;
+        }
+        return id;
+    }
+    void UpdateSoundLabels(){
+        Get<TextBlock>("SoundVolNum").Text=soundOptions.volume+"%";
+        Get<Button>("SoundPackBtn").Content=SoundPackTitle(soundOptions.pack)+"  ▾";
+    }
+    void SaveSound(bool playSample){
+        if(updatingSound)return;
+        try{
+            soundOptions.Clamp();
+            soundOptions.Save();
+            previewSound.Configure(soundOptions);
+            library.Pop.PackId=soundOptions.pack;
+            UpdateSoundLabels();
+            Host.NotifySettings();
+            if(playSample&&soundOptions.enabled&&soundOptions.volume>0)previewSound.PlayStrike(selectedId,glass.scans[33]);
+            Note(UiText.T("Sound settings saved."));
+        }catch(Exception e){Note(e.Message);}
+    }
+    void InitSound(){
+        soundOptions=SoundOptions.Read();
+        previewSound.Configure(soundOptions);
+        library.Pop.PackId=soundOptions.pack;
+        library.Fuse.OnBurst=k=>{if(!hostActive)previewSound.PlayBurst(k);};
+        updatingSound=true;
+        try{
+            Get<CheckBox>("SoundEnabled").IsChecked=soundOptions.enabled;
+            Get<Slider>("SoundVolume").Value=soundOptions.volume;
+            Get<CheckBox>("SoundChaos").IsChecked=soundOptions.pitchChaos;
+            UpdateSoundLabels();
+        }finally{updatingSound=false;}
+        Get<CheckBox>("SoundEnabled").Click+=delegate{soundOptions.enabled=Get<CheckBox>("SoundEnabled").IsChecked==true;SaveSound(soundOptions.enabled);};
+        Get<CheckBox>("SoundChaos").Click+=delegate{soundOptions.pitchChaos=Get<CheckBox>("SoundChaos").IsChecked==true;SaveSound(false);};
+        var vol=Get<Slider>("SoundVolume");
+        vol.ValueChanged+=delegate{
+            if(updatingSound)return;
+            soundOptions.volume=(int)Math.Round(vol.Value);
+            Get<TextBlock>("SoundVolNum").Text=soundOptions.volume+"%";
+            previewSound.Configure(soundOptions);
+            if(!vol.IsMouseCaptureWithin)SaveSound(false);
+        };
+        vol.AddHandler(Mouse.LostMouseCaptureEvent,new MouseEventHandler(delegate{SaveSound(true);}),true);
+        var packBtn=Get<Button>("SoundPackBtn");
+        packBtn.Click+=delegate{
+            try{
+                var menu=new ContextMenu{PlacementTarget=packBtn,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+                foreach(var pid in SoundEngine.ListPacks()){
+                    string captureId=pid;
+                    var item=new MenuItem{Header=SoundPackTitle(captureId),IsChecked=string.Equals(soundOptions.pack,captureId,StringComparison.OrdinalIgnoreCase)};
+                    item.Click+=delegate{soundOptions.pack=captureId;previewSound.ReloadPacks();SaveSound(true);};
+                    menu.Items.Add(item);
+                }
+                menu.Items.Add(new Separator());
+                var openDir=new MenuItem{Header=UiText.T("Open sound packs folder…")};
+                openDir.Click+=delegate{
+                    Directory.CreateDirectory(SoundEngine.UserSoundsRoot);
+                    Process.Start(new ProcessStartInfo(SoundEngine.UserSoundsRoot){UseShellExecute=true});
+                };
+                menu.Items.Add(openDir);
+                packBtn.ContextMenu=menu;menu.IsOpen=true;
+            }catch(Exception e){Note(e.Message);}
+        };
+    }
+    void TestHitMouse(LayoutKey k){effect.Strike(k);if(window.IsVisible&&window.Left>-10000)previewSound.PlayStrike(selectedId,k);if(!preview.IsEnabled){PreviewFrame();if(effect.Active)preview.Start();}}
+    void TestHit(LayoutKey k){effect.Strike(k);if(!hostActive&&window.IsVisible&&window.Left>-10000)previewSound.PlayStrike(selectedId,k);if(!preview.IsEnabled){PreviewFrame();if(effect.Active)preview.Start();}}
     void ReleasePreview(LayoutKey key){effect.Release(key);if(effect.Active&&!preview.IsEnabled)preview.Start();}
     static BitmapSource FrozenBitmap(Bitmap bmp){
         var bits=bmp.LockBits(new Rectangle(0,0,bmp.Width,bmp.Height),ImageLockMode.ReadOnly,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
@@ -524,7 +719,7 @@ internal sealed partial class Studio
         else previewWormhole.Hide();
         double workMs=previewClock.Elapsed.TotalMilliseconds-started;
         effect.Budget.Observe(workMs);
-        var interval=TimeSpan.FromMilliseconds(Math.Ceiling(Math.Max(1000.0/Math.Max(1,fps),workMs+effect.Budget.RestAfter(workMs))));
+        var interval=TimeSpan.FromMilliseconds(Math.Max(1,Math.Floor(Math.Max(1000.0/Math.Max(1,fps),workMs+effect.Budget.RestAfter(workMs)))));
         if(preview.Interval!=interval)preview.Interval=interval;
         if(effect==hole&&hole.Parked)preview.Stop();
     }
@@ -612,6 +807,7 @@ internal sealed partial class Studio
         }catch(Exception e){Note(e.Message);}finally{Refresh();}
     }
     public void Snapshot(string output){
+        previewSound.Configure(new SoundOptions{enabled=false,volume=0});
         window.ShowInTaskbar=false;window.ShowActivated=false;window.WindowStartupLocation=WindowStartupLocation.Manual;window.Left=-12000;window.Top=-12000;
         window.Show();window.UpdateLayout();TestHit(glass.data.keys.First(k=>k.code=="KeyK"));System.Threading.Thread.Sleep(160);PreviewFrame();window.UpdateLayout();
         var b=new RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,PixelFormats.Pbgra32);b.Render(window);

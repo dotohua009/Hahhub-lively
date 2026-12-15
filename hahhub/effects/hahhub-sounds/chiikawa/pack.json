@@ -1,0 +1,11 @@
+{
+  "id": "chiikawa",
+  "title": "Chiikawa Trio",
+  "titleZh": "吉伊卡哇三小只",
+  "zoned": true,
+  "zones": [
+    { "name": "吉伊", "color": "#FFB7D5", "minX": 0.0, "maxX": 0.34, "words": ["咿呀~", "雅达!!", "哇!!", "唔唔...", "呜哇~", "噗噗!"] },
+    { "name": "小八", "color": "#7CCBFF", "minX": 0.34, "maxX": 0.66, "words": ["Oi!", "Nani?!", "完全不懂!", "呜哩哩~", "哈?!", "会顺利的!"] },
+    { "name": "乌萨奇", "color": "#FFE066", "minX": 0.66, "maxX": 1.01, "words": ["呀哈!!", "乌拉!!", "哈?!", "呜呐!", "噗噜呀哈!", "布噜噜!"] }
+  ]
+}

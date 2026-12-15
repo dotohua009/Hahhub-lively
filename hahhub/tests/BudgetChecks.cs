@@ -42,9 +42,13 @@ internal static class BudgetChecks {
                 }
                 var sample=effect.SampleArea(W,H);
                 using(var source=sample.IsEmpty?null:wallpaper.Clone(sample,PixelFormat.Format32bppRgb)){
+                    var skill=effect as SkillScene;
+                    var fracture=effect as Glass;
                     if(hole!=null){g.Flush();hole.DrawDesktop(buffer,W,H,source,sample);}
                     else if(ink!=null){g.Flush();ink.DrawDesktop(buffer,W,H);}
                     else if(portal!=null){g.Flush();portal.DrawDesktop(buffer,W,H);}
+                    else if(skill!=null&&skill.SupportsDesktopDirect){g.Flush();skill.DrawDesktop(buffer,W,H,source,sample);}
+                    else if(fracture!=null){g.Flush();fracture.DrawDesktop(buffer,g,W,H,source,sample);}
                     else effect.Draw(g,W,H,0,0,source,sample);
                 }
                 g.Flush(FlushIntention.Sync);work.Stop();
@@ -153,8 +157,8 @@ internal static class BudgetChecks {
         budget.SetRate(16);Check(budget.Spiders==96,"eco ceiling");
         var t=new Func<double>(()=>now);var data=layout.data;
         var effects=new IKeyEffect[]{new Glass(t),new BlackHole(data.pitch,t),new InkSplash(data,t,new Random(42)),new GlitterFlow(data,t),
-            new Prism(data,t),new FrostLance(data,t),new WeatherScene(data,false,t),new WeatherScene(data,true,t),new Tendrils(data,t),new SilkColony(data,t),new VoxelFuse(data,t),new SlingPortal(data,t)};
-        var names=new[]{"fracture","black-hole","ink","glitter","prism","ice","fog","snow","tendrils","silk","fuse","portal"};
+            new Prism(data,t),new FrostLance(data,t),new WeatherScene(data,false,t),new WeatherScene(data,true,t),new Tendrils(data,t),new SilkColony(data,t),new MemePop(data,t),new VoxelFuse(data,t),new SlingPortal(data,t)};
+        var names=new[]{"fracture","black-hole","ink","glitter","prism","ice","fog","snow","tendrils","silk","memepop","fuse","portal"};
         var records=new List<object>();
         for(int i=0;i<effects.Length;i++)try{if(only==null||names[i]==only)records.Add(Stress(names[i],effects[i],layout));}
         finally{effects[i].Clear();var disposable=effects[i] as IDisposable;if(disposable!=null)disposable.Dispose();}

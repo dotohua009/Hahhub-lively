@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 
 internal interface IPortalScreenSource : IDisposable {
     IList<Output> ConnectedScreens();
@@ -343,133 +344,141 @@ internal static class PortalLens {
         fixed (uint* dst = dest.data)
         fixed (int* shadeLut = ShadeLut, alphaLut = AlphaLut)
         fixed (float* swirlLut = SwirlLut, invRLut = InvRLut) {
-            for (int y = 0; y < visH; y++) {
-                float dy = (y - discCenterY) * invR;
-                float dy2 = dy * dy;
-                uint* dRow = dst + y * dstStride;
-                if (dy2 >= 1f || !hasValid) {
-                    ulong* d64 = (ulong*)dRow; int pairs = visW >> 1;
-                    for (int i = 0; i < pairs; i++) d64[i] = 0;
-                    if ((visW & 1) != 0) dRow[visW - 1] = 0;
-                    continue;
-                }
-                uint* sRow = srcPixels + y * visW;
-                int distY = 100000;
-                if (cutT) { int d = y - vt; if (d < distY) distY = d; }
-                if (cutB) { int d = (vb - 1) - y; if (d < distY) distY = d; }
-
-                float spanX = (float)Math.Sqrt(1f - dy2) * discRadius;
-                int x0 = Math.Max(0, (int)Math.Ceiling(discCenterX - spanX));
-                int x1 = Math.Min(visW, (int)Math.Floor(discCenterX + spanX) + 1);
-                for (int x = 0; x < x0; x++) dRow[x] = 0;
-                for (int x = x1; x < visW; x++) dRow[x] = 0;
-
-                // Fast row-level native memcpy across the crisp core interior (no swirl, away from cut edges, full opacity).
-                int coreX0 = x1, coreX1 = x1;
-                if (opScale >= 255 && distY >= feather && dy2 < CoreR2 && safeCoreLeft < safeCoreRight) {
-                    float coreSpan = (float)Math.Sqrt(CoreR2 - dy2) * discRadius;
-                    coreX0 = Math.Max(x0, Math.Max(safeCoreLeft, (int)Math.Ceiling(discCenterX - coreSpan)));
-                    coreX1 = Math.Min(x1, Math.Min(safeCoreRight, (int)Math.Floor(discCenterX + coreSpan)));
-                    if (coreX1 > coreX0) {
-                        long bytes = (long)(coreX1 - coreX0) * 4L;
-                        Buffer.MemoryCopy(sRow + coreX0, dRow + coreX0, bytes, bytes);
-                    } else {
-                        coreX0 = coreX1 = x1;
+            IntPtr srcBase = (IntPtr)srcPixels, dstBase = (IntPtr)dst;
+            IntPtr shBase = (IntPtr)shadeLut, alBase = (IntPtr)alphaLut;
+            IntPtr swBase = (IntPtr)swirlLut, irBase = (IntPtr)invRLut;
+            int bands = (visH >= 100 && (long)visW * visH >= 50000) ? Math.Min(6, Environment.ProcessorCount) : 1;
+            Action<int> runBand = band => {
+                int yStart = visH * band / bands, yEnd = visH * (band + 1) / bands;
+                uint* sPtr = (uint*)srcBase, dPtr = (uint*)dstBase;
+                int* shPtr = (int*)shBase, alPtr = (int*)alBase;
+                float* swPtr = (float*)swBase, irPtr = (float*)irBase;
+                for (int y = yStart; y < yEnd; y++) {
+                    float dy = (y - discCenterY) * invR;
+                    float dy2 = dy * dy;
+                    uint* dRow = dPtr + y * dstStride;
+                    if (dy2 >= 1f || !hasValid) {
+                        ulong* d64 = (ulong*)dRow; int pairs = visW >> 1;
+                        for (int i = 0; i < pairs; i++) d64[i] = 0;
+                        if ((visW & 1) != 0) dRow[visW - 1] = 0;
+                        continue;
                     }
-                }
+                    uint* sRow = sPtr + y * visW;
+                    int distY = 100000;
+                    if (cutT) { int d = y - vt; if (d < distY) distY = d; }
+                    if (cutB) { int d = (vb - 1) - y; if (d < distY) distY = d; }
 
-                // Process left and right rim bands (or entire span if not eligible for core fast-copy).
-                for (int pass = 0; pass < 2; pass++) {
-                    int segStart = pass == 0 ? x0 : coreX1;
-                    int segEnd = pass == 0 ? coreX0 : x1;
-                    for (int x = segStart; x < segEnd; x++) {
-                        float dx = (x - discCenterX) * invR;
-                        float r2 = dx * dx + dy2;
-                        if (r2 >= 1f) { dRow[x] = 0; continue; }
-                        int lut = (int)(r2 * maxLut);
-                        if (lut > maxLut) lut = maxLut;
+                    float spanX = (float)Math.Sqrt(1f - dy2) * discRadius;
+                    int x0 = Math.Max(0, (int)Math.Ceiling(discCenterX - spanX));
+                    int x1 = Math.Min(visW, (int)Math.Floor(discCenterX + spanX) + 1);
+                    for (int x = 0; x < x0; x++) dRow[x] = 0;
+                    for (int x = x1; x < visW; x++) dRow[x] = 0;
 
-                        int sh = shadeLut[lut];
-                        int a = alphaLut[lut];
-                        if (opScale < 255) a = (a * (opScale + 1)) >> 8;
-
-                        int minDist = distY;
-                        if (hasCut) {
-                            if (cutL) { int d = x - vl; if (d < minDist) minDist = d; }
-                            if (cutR) { int d = (vr - 1) - x; if (d < minDist) minDist = d; }
+                    int coreX0 = x1, coreX1 = x1;
+                    if (opScale >= 255 && distY >= feather && dy2 < CoreR2 && safeCoreLeft < safeCoreRight) {
+                        float coreSpan = (float)Math.Sqrt(CoreR2 - dy2) * discRadius;
+                        coreX0 = Math.Max(x0, Math.Max(safeCoreLeft, (int)Math.Ceiling(discCenterX - coreSpan)));
+                        coreX1 = Math.Min(x1, Math.Min(safeCoreRight, (int)Math.Floor(discCenterX + coreSpan)));
+                        if (coreX1 > coreX0) {
+                            long bytes = (long)(coreX1 - coreX0) * 4L;
+                            Buffer.MemoryCopy(sRow + coreX0, dRow + coreX0, bytes, bytes);
+                        } else {
+                            coreX0 = coreX1 = x1;
                         }
+                    }
 
-                        int sr, sg, sb;
-                        float sw = swirlLut[lut];
-                        if (hasCut && minDist < feather) {
-                            float u = (minDist + outMargin) * invFadeSpan;
-                            if (u <= 0f) { dRow[x] = 0; continue; }
-                            if (u > 1f) u = 1f;
-                            float cutFade = u * u * (3f - 2f * u);
-                            float blurStrength = minDist <= 0 ? 1f : (1f - minDist / (float)feather);
-                            int rad = (int)Math.Round(blurStrength * maxBlurRad);
-                            int sampleX = x, sampleY = y;
-                            if (sw > .01f) {
-                                float invLen = invRLut[lut];
+                    for (int pass = 0; pass < 2; pass++) {
+                        int segStart = pass == 0 ? x0 : coreX1;
+                        int segEnd = pass == 0 ? coreX0 : x1;
+                        for (int x = segStart; x < segEnd; x++) {
+                            float dx = (x - discCenterX) * invR;
+                            float r2 = dx * dx + dy2;
+                            if (r2 >= 1f) { dRow[x] = 0; continue; }
+                            int lut = (int)(r2 * maxLut);
+                            if (lut > maxLut) lut = maxLut;
+
+                            int sh = shPtr[lut];
+                            int a = alPtr[lut];
+                            if (opScale < 255) a = (a * (opScale + 1)) >> 8;
+
+                            int minDist = distY;
+                            if (hasCut) {
+                                if (cutL) { int d = x - vl; if (d < minDist) minDist = d; }
+                                if (cutR) { int d = (vr - 1) - x; if (d < minDist) minDist = d; }
+                            }
+
+                            int sr, sg, sb;
+                            float sw = swPtr[lut];
+                            if (hasCut && minDist < feather) {
+                                float u = (minDist + outMargin) * invFadeSpan;
+                                if (u <= 0f) { dRow[x] = 0; continue; }
+                                if (u > 1f) u = 1f;
+                                float cutFade = u * u * (3f - 2f * u);
+                                float blurStrength = minDist <= 0 ? 1f : (1f - minDist / (float)feather);
+                                int rad = (int)Math.Round(blurStrength * maxBlurRad);
+                                int sampleX = x, sampleY = y;
+                                if (sw > .01f) {
+                                    float invLen = irPtr[lut];
+                                    float tx = -dy * invLen, ty = dx * invLen;
+                                    float rx = dx * invLen, ry = dy * invLen;
+                                    sampleX = x - (int)(tx * sw * swirlArcPx * .5f + rx * sw * pullInPx);
+                                    sampleY = y - (int)(ty * sw * swirlArcPx * .5f + ry * sw * pullInPx);
+                                }
+                                SampleSoftBlur(sPtr, visW, vl, vt, vr, vb, sampleX, sampleY, rad, out sr, out sg, out sb);
+                                a = (int)(a * cutFade);
+                            } else if (sw > .005f) {
+                                float invLen = irPtr[lut];
                                 float tx = -dy * invLen, ty = dx * invLen;
                                 float rx = dx * invLen, ry = dy * invLen;
-                                sampleX = x - (int)(tx * sw * swirlArcPx * .5f + rx * sw * pullInPx);
-                                sampleY = y - (int)(ty * sw * swirlArcPx * .5f + ry * sw * pullInPx);
+                                float arcStep = sw * swirlArcPx;
+                                float pull = sw * pullInPx;
+
+                                int px0 = x - (int)(rx * pull * .45f);
+                                int py0 = y - (int)(ry * pull * .45f);
+                                if (px0 < vl) px0 = vl; else if (px0 > maxVx) px0 = maxVx;
+                                if (py0 < vt) py0 = vt; else if (py0 > maxVy) py0 = maxVy;
+                                uint p0 = sPtr[py0 * visW + px0];
+
+                                int px1 = x - (int)(tx * arcStep * .52f + rx * pull * .75f);
+                                int py1 = y - (int)(ty * arcStep * .52f + ry * pull * .75f);
+                                if (px1 < vl) px1 = vl; else if (px1 > maxVx) px1 = maxVx;
+                                if (py1 < vt) py1 = vt; else if (py1 > maxVy) py1 = maxVy;
+                                uint p1 = sPtr[py1 * visW + px1];
+
+                                int px2 = x - (int)(tx * arcStep + rx * pull);
+                                int py2 = y - (int)(ty * arcStep + ry * pull);
+                                if (px2 < vl) px2 = vl; else if (px2 > maxVx) px2 = maxVx;
+                                if (py2 < vt) py2 = vt; else if (py2 > maxVy) py2 = maxVy;
+                                uint p2 = sPtr[py2 * visW + px2];
+
+                                sr = (int)((((p0 >> 16) & 255) << 2) + (((p1 >> 16) & 255) << 1) + (((p2 >> 16) & 255) << 1)) >> 3;
+                                sg = (int)((((p0 >> 8) & 255) << 2) + (((p1 >> 8) & 255) << 1) + (((p2 >> 8) & 255) << 1)) >> 3;
+                                sb = (int)(((p0 & 255) << 2) + ((p1 & 255) << 1) + ((p2 & 255) << 1)) >> 3;
+                            } else {
+                                uint p = sRow[x];
+                                if ((p >> 24) == 0) { dRow[x] = 0; continue; }
+                                if (a >= 255 && sh >= 254) { dRow[x] = p | 0xff000000u; continue; }
+                                sr = (int)((p >> 16) & 255);
+                                sg = (int)((p >> 8) & 255);
+                                sb = (int)(p & 255);
                             }
-                            SampleSoftBlur(srcPixels, visW, vl, vt, vr, vb, sampleX, sampleY, rad, out sr, out sg, out sb);
-                            a = (int)(a * cutFade);
-                        } else if (sw > .005f) {
-                            // Accretion-disk clockwise rotational absorption blur in 1:1 native pixel space.
-                            float invLen = invRLut[lut];
-                            float tx = -dy * invLen, ty = dx * invLen;
-                            float rx = dx * invLen, ry = dy * invLen;
-                            float arcStep = sw * swirlArcPx;
-                            float pull = sw * pullInPx;
 
-                            int px0 = x - (int)(rx * pull * .45f);
-                            int py0 = y - (int)(ry * pull * .45f);
-                            if (px0 < vl) px0 = vl; else if (px0 > maxVx) px0 = maxVx;
-                            if (py0 < vt) py0 = vt; else if (py0 > maxVy) py0 = maxVy;
-                            uint p0 = srcPixels[py0 * visW + px0];
-
-                            int px1 = x - (int)(tx * arcStep * .52f + rx * pull * .75f);
-                            int py1 = y - (int)(ty * arcStep * .52f + ry * pull * .75f);
-                            if (px1 < vl) px1 = vl; else if (px1 > maxVx) px1 = maxVx;
-                            if (py1 < vt) py1 = vt; else if (py1 > maxVy) py1 = maxVy;
-                            uint p1 = srcPixels[py1 * visW + px1];
-
-                            int px2 = x - (int)(tx * arcStep + rx * pull);
-                            int py2 = y - (int)(ty * arcStep + ry * pull);
-                            if (px2 < vl) px2 = vl; else if (px2 > maxVx) px2 = maxVx;
-                            if (py2 < vt) py2 = vt; else if (py2 > maxVy) py2 = maxVy;
-                            uint p2 = srcPixels[py2 * visW + px2];
-
-                            sr = (int)((((p0 >> 16) & 255) << 2) + (((p1 >> 16) & 255) << 1) + (((p2 >> 16) & 255) << 1)) >> 3;
-                            sg = (int)((((p0 >> 8) & 255) << 2) + (((p1 >> 8) & 255) << 1) + (((p2 >> 8) & 255) << 1)) >> 3;
-                            sb = (int)(((p0 & 255) << 2) + ((p1 & 255) << 1) + ((p2 & 255) << 1)) >> 3;
-                        } else {
-                            uint p = sRow[x];
-                            if ((p >> 24) == 0) { dRow[x] = 0; continue; }
-                            if (a >= 255 && sh >= 254) { dRow[x] = p | 0xff000000u; continue; }
-                            sr = (int)((p >> 16) & 255);
-                            sg = (int)((p >> 8) & 255);
-                            sb = (int)(p & 255);
-                        }
-
-                        int cr = (sr * sh) >> 8; if (cr > 255) cr = 255;
-                        int cg = (sg * sh) >> 8; if (cg > 255) cg = 255;
-                        int cb = (sb * sh) >> 8; if (cb > 255) cb = 255;
-                        if (a >= 255) {
-                            dRow[x] = (uint)(0xff000000u | ((uint)cr << 16) | ((uint)cg << 8) | (uint)cb);
-                        } else if (a <= 0) {
-                            dRow[x] = 0;
-                        } else {
-                            int a1 = a + 1;
-                            dRow[x] = (uint)((a << 24) | (((cr * a1) >> 8) << 16) | (((cg * a1) >> 8) << 8) | ((cb * a1) >> 8));
+                            int cr = (sr * sh) >> 8; if (cr > 255) cr = 255;
+                            int cg = (sg * sh) >> 8; if (cg > 255) cg = 255;
+                            int cb = (sb * sh) >> 8; if (cb > 255) cb = 255;
+                            if (a >= 255) {
+                                dRow[x] = (uint)(0xff000000u | ((uint)cr << 16) | ((uint)cg << 8) | (uint)cb);
+                            } else if (a <= 0) {
+                                dRow[x] = 0;
+                            } else {
+                                int a1 = a + 1;
+                                dRow[x] = (uint)((a << 24) | (((cr * a1) >> 8) << 16) | (((cg * a1) >> 8) << 8) | ((cb * a1) >> 8));
+                            }
                         }
                     }
                 }
-            }
+            };
+            if (bands == 1) runBand(0); else Parallel.For(0, bands, runBand);
         }
     }
 

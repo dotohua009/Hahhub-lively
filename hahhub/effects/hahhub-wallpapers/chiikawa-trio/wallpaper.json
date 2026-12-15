@@ -1,0 +1,13 @@
+{
+  "id": "chiikawa-trio",
+  "title": "Chiikawa Trio Stage",
+  "titleZh": "吉伊卡哇三小只 · 按键联动",
+  "soundPack": "chiikawa",
+  "effectId": "hahhub-memepop",
+  "entry": "index.html",
+  "modes": [
+    { "id": "stage", "label": "Trio Stage", "labelZh": "三小只分区舞台 (左吉伊·中小八·右乌萨奇)" },
+    { "id": "trio",  "label": "Trio Dance", "labelZh": "原版三小只齐舞" },
+    { "id": "aura",  "label": "Super Aura", "labelZh": "三小只赛亚人爆气" }
+  ]
+}

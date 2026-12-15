@@ -44,12 +44,13 @@ internal sealed partial class GlitterFlow {
             for(int y=0;y<star.h;y++)for(int x=0;x<star.w;x++){
                 float u=(x-24)/24f,v=(y-24)/24f;
                 double r2=u*u+v*v;
-                double core=Math.Exp(-r2*240);
+                double core=Math.Exp(-r2*230);
                 double rays=Math.Exp(-Math.Abs(v)*32-Math.Abs(u)*2.0)+Math.Exp(-Math.Abs(u)*34-Math.Abs(v)*2.7);
-                double halo=Math.Exp(-r2*12)*.21;
-                float a=Unit((core+rays*.85+halo)*Unit((1-r2)*3));
+                double diag=(Math.Exp(-Math.Abs(u+v)*26-Math.Abs(u-v)*3.4)+Math.Exp(-Math.Abs(u-v)*26-Math.Abs(u+v)*3.4))*.38;
+                double halo=Math.Exp(-r2*11)*.24;
+                float a=Unit((core+rays*.88+diag+halo)*Unit((1-r2)*3));
                 int tip=(i+(u+v<0?3:0))%Spectrum.Length;
-                star.data[y*star.w+x]=Premultiply(Mix(Spectrum[tip],0xffffff,Unit(core+rays*.62)),Channel(a*255));
+                star.data[y*star.w+x]=Premultiply(Mix(Spectrum[tip],0xffffff,Unit(core+rays*.65+diag*.5)),Channel(a*255));
             }
             sprites[i]=star;
         }
@@ -112,8 +113,8 @@ internal sealed partial class GlitterFlow {
         silver=silver*silver*(.54f+.46f*dye);
         int hue=(int)((1.33f+.76f*nx-.81f*ny+.47f*dye+.12f*cross)*Spectrum.Length);
         int foil=Spectrum[(hue+Spectrum.Length+filmHue)%Spectrum.Length];
-        int tint=Mix(foil,0xf3fcff,.09f+.65f*silver);
-        int strength=Channel(ribbon*88+silver*52);
+        int tint=Mix(foil,0xf5fdff,.12f+.68f*silver);
+        int strength=Channel(ribbon*92+silver*60);
         if(hasEnvironment){
             // Reflect neighbouring scene detail across the perturbed normal. The
             // scaled capture contains only source wallpaper/video, never the overlay.

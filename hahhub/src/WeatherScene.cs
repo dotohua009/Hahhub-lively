@@ -218,9 +218,24 @@ internal sealed class WeatherScene : SkillScene, IDisposable {
             int variant=(int)(Noise(p.seed,salt+6)*(atlas.Length-.001f));
             float span=diameter*(float)Math.Sqrt(t);
             layer.Stamp(atlas[variant],x,y,span,span*aspect,rot,(int)(fade*(.50f+.50f*t)*248));
+            if(i<8&&t>.55f){
+                float glint=Unit(Sin(now*.0048+p.seed+i*2.1f));glint*=glint;glint*=glint;
+                if(glint>.25f){
+                    float gl=2.4f+3.2f*glint;
+                    var q=new PointF(x,y);
+                    layer.Stroke(At(q,-gl,0),At(q,gl,0),0xe6fbff,glint*fade*.78f,1.05f);
+                    layer.Stroke(At(q,0,-gl),At(q,0,gl),0xffffff,glint*fade*.78f,1.05f);
+                }
+            }
         }
     }
-    protected override void Paint(Graphics g,int w,int h,Bitmap image,Rectangle sample){
+    public override bool SupportsDesktopDirect { get { return true; } }
+    public override unsafe void DrawDesktop(Surface.Dib dib,int w,int h,Bitmap image,Rectangle sample){
+        if(!Active)return;
+        if(w!=1920||h!=720||RenderWorld.X!=0||RenderWorld.Y!=0||RenderWorld.Width!=1920||RenderWorld.Height!=720){base.DrawDesktop(dib,w,h,image,sample);return;}
+        RenderLayer();layer.BlitTo((uint*)dib.pixels,w,h);
+    }
+    void RenderLayer(){
         BeginLayer(ref layer,snow?.84f:.55f);
         if(!snow)foreach(var p in contacts)DrawSurfaceMist(p);
         for(int i=0;i<count;i++){
@@ -228,10 +243,11 @@ internal sealed class WeatherScene : SkillScene, IDisposable {
             float remain=Unit((m.life-m.age)/Math.Max(.12f,m.life*.42f));
             if(snow){
                 var pos=new PointF(m.x,m.y);
-                if(!m.resting&&(m.size<3.6f||m.aloft))layer.Stroke(pos,At(pos,-m.vx*.038f,-m.vy*.038f),0xb8dcf4,.72f*remain,1.6f);
+                if(!m.resting&&(m.size<3.6f||m.aloft))layer.Stroke(pos,At(pos,-m.vx*.042f,-m.vy*.042f),m.aloft?0xdaf2ff:0xb8dcf4,.78f*remain,m.aloft?1.35f:1.65f);
                 if(m.resting){
                     float bank=m.size*(2.6f+.42f*m.variant);
-                    layer.Stamp(WeatherSprites.Powder,m.x,m.y,bank,bank*.53f,m.phase*.23f,(int)(remain*234));
+                    layer.Stamp(WeatherSprites.Powder,m.x+1.1f,m.y+1.4f,bank*1.04f,bank*.54f,m.phase*.23f,(int)(remain*92));
+                    layer.Stamp(WeatherSprites.Powder,m.x,m.y,bank,bank*.53f,m.phase*.23f,(int)(remain*238));
                 }
                 float size=m.resting?m.size*1.16f:m.size*2.25f;
                 layer.Stamp(WeatherSprites.Flakes[m.variant],m.x,m.y,size,size,m.phase+(m.resting?0:m.age*1.7f),(int)(remain*249));
@@ -243,6 +259,9 @@ internal sealed class WeatherScene : SkillScene, IDisposable {
             }
         }
         if(!snow)foreach(var p in contacts)DrawFrost(p);
+    }
+    protected override void Paint(Graphics g,int w,int h,Bitmap image,Rectangle sample){
+        RenderLayer();
         layer.Present(g);
     }
     public void Dispose(){Clear();if(layer!=null){layer.Dispose();layer=null;}}

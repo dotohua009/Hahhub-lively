@@ -90,6 +90,24 @@ internal sealed class Surface : NativeWindow,IDisposable
         return Rectangle.FromLTRB(area.Left/tile*tile,area.Top/tile*tile,
             Math.Min(size.Width,(area.Right+tile-1)/tile*tile),Math.Min(size.Height,(area.Bottom+tile-1)/tile*tile));
     }
+    static unsafe void ClearRect(Dib dib,Size sz,Rectangle r){
+        int x0=Math.Max(0,r.Left),y0=Math.Max(0,r.Top),x1=Math.Min(sz.Width,r.Right),y1=Math.Min(sz.Height,r.Bottom);
+        int rw=x1-x0;if(rw<=0||y0>=y1)return;
+        uint* basePtr=(uint*)dib.pixels;int w=sz.Width;
+        if(x0==0&&rw==w){
+            int total=(y1-y0)*w;ulong* p64=(ulong*)(basePtr+y0*w);int pairs=total>>1;
+            for(int i=0;i<pairs;i++)p64[i]=0;
+            if((total&1)!=0)basePtr[y0*w+total-1]=0;
+            return;
+        }
+        for(int y=y0;y<y1;y++){
+            uint* row=basePtr+y*w+x0;int x=0;
+            if(((ulong)row&7ul)!=0&&rw>0){row[0]=0;x=1;}
+            ulong* r64=(ulong*)(row+x);int pairs=(rw-x)>>1;
+            for(int i=0;i<pairs;i++)r64[i]=0;
+            if(((rw-x)&1)!=0)row[rw-1]=0;
+        }
+    }
     public unsafe void Paint(IKeyEffect effect,Rectangle screen,Rectangle area){
         if(area.IsEmpty||(VideoPlayer!=IntPtr.Zero&&!IsWindowVisible(VideoPlayer))){Hide();return;}
         if(Handle==IntPtr.Zero){CreateHandle(new CreateParams{Caption="HAHHAN Glass",Style=unchecked((int)0x80000000),ExStyle=0x080800a0});affinityApplied=false;}
@@ -101,20 +119,28 @@ internal sealed class Surface : NativeWindow,IDisposable
         }
         // A growing dirty region must never reposition the window or translate old geometry.
         var dirty=first?new Rectangle(Point.Empty,size):Rectangle.Union(previous,area);
-        graphics.SetClip(dirty);
-        graphics.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;
-        graphics.FillRectangle(Brushes.Transparent,dirty);
-        graphics.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceOver;
+        ClearRect(buffer,size,dirty);
         var sample=(sampleWallpaper||VideoPlayer!=IntPtr.Zero)?effect.SampleArea(screen.Width,screen.Height):Rectangle.Empty;
         var frame=wallpaper.Read(screen,sample,Handle,VideoPlayer);var hole=effect as BlackHole;
         var splash=effect as InkSplash;
         var portal=effect as SlingPortal;
-        if(hole!=null||splash!=null||portal!=null){
-            graphics.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
-            if(splash!=null)splash.DrawDesktop(buffer,screen.Width,screen.Height);
-            else if(portal!=null)portal.DrawDesktop(buffer,screen.Width,screen.Height);
-            else hole.DrawDesktop(buffer,screen.Width,screen.Height,frame,sample);
-        }else{effect.Draw(graphics,screen.Width,screen.Height,windowArea.X,windowArea.Y,frame,sample);graphics.Flush();}
+        var skill=effect as SkillScene;
+        var fracture=effect as Glass;
+        if(hole!=null){hole.DrawDesktop(buffer,screen.Width,screen.Height,frame,sample);}
+        else if(splash!=null){splash.DrawDesktop(buffer,screen.Width,screen.Height);}
+        else if(portal!=null){portal.DrawDesktop(buffer,screen.Width,screen.Height);}
+        else if(skill!=null&&skill.SupportsDesktopDirect){skill.DrawDesktop(buffer,screen.Width,screen.Height,frame,sample);}
+        else if(fracture!=null){
+            graphics.SetClip(dirty);
+            graphics.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceOver;
+            fracture.DrawDesktop(buffer,graphics,screen.Width,screen.Height,frame,sample);
+            graphics.Flush();
+        }else{
+            graphics.SetClip(dirty);
+            graphics.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceOver;
+            effect.Draw(graphics,screen.Width,screen.Height,windowArea.X,windowArea.Y,frame,sample);
+            graphics.Flush();
+        }
         // Keep geometry in screen coordinates, but put only the affected pixels above the video.
         var presented=VideoPlayer==IntPtr.Zero?windowArea:hole==null?GlassViewport(area,size):area;
         var origin=presented.Location;var pos=new Point(screen.X+presented.X,screen.Y+presented.Y);var display=presented.Size;var blend=new Blend{opacity=255,alpha=1};
@@ -163,9 +189,10 @@ internal sealed class Host : NativeWindow,IDisposable
         drawing=true;
         // Reserve a little idle time after a late frame rather than queueing catch-up work.
         nextFrame=Math.Max(nextFrame+frameInterval,now+effect.Budget.RestAfter(workMs));
-        animation.Change(Math.Max(1,(int)Math.Ceiling(nextFrame-now)),-1);
+        int waitMs=frameInterval<18?(int)Math.Floor(nextFrame-now+.35):(int)Math.Ceiling(nextFrame-now);
+        animation.Change(Math.Max(1,waitMs),-1);
     }
-    readonly Surface surface=new Surface(); readonly WormholeOverlay wormhole=new WormholeOverlay(); readonly Glass glass=new Glass();readonly BlackHole hole;readonly InkSplash ink;readonly SkillLibrary library;IKeyEffect effect;
+    readonly Surface surface=new Surface(); readonly WormholeOverlay wormhole=new WormholeOverlay(); readonly Glass glass=new Glass();readonly BlackHole hole;readonly InkSplash ink;readonly SkillLibrary library;readonly SoundEngine sound;IKeyEffect effect;string effectId=Project.Id;
     DesktopImeGuard imeGuard;
     readonly Stopwatch clock=Stopwatch.StartNew();double nextFrame,frameInterval=62.5;
     readonly System.Collections.Generic.HashSet<int> held=new System.Collections.Generic.HashSet<int>();
@@ -174,12 +201,12 @@ internal sealed class Host : NativeWindow,IDisposable
     string activeId;bool registered,locked;Rectangle bounds;
     readonly bool probe;public int Frames{get;private set;}
     public bool Drawing{get{return drawing;}}
-    public Host(bool offscreenProbe=false){probe=offscreenProbe;hole=new BlackHole(glass.data.pitch);ink=new InkSplash(glass.data);library=new SkillLibrary(glass,hole,ink);effect=glass;CreateHandle(new CreateParams{Caption=probe?"HAHHAN Effect Probe":"HAHHAN Glass Host",Style=unchecked((int)0x80000000),ExStyle=0x08000080});
+    public Host(bool offscreenProbe=false){probe=offscreenProbe;hole=new BlackHole(glass.data.pitch);ink=new InkSplash(glass.data);library=new SkillLibrary(glass,hole,ink);sound=probe?null:new SoundEngine();if(sound!=null)library.Fuse.OnBurst=k=>sound.PlayBurst(k);effect=glass;CreateHandle(new CreateParams{Caption=probe?"HAHHAN Effect Probe":"HAHHAN Glass Host",Style=unchecked((int)0x80000000),ExStyle=0x08000080});
         if(probe){bounds=new Rectangle(-30000,-30000,1920,720);return;}
         imeGuard=new DesktopImeGuard(Handle,HookKeyMessage);
         WTSRegisterSessionNotification(Handle,0);discovery.Interval=1500;discovery.Tick+=delegate{Discover();};Discover();discovery.Start();}
     public void ProbeStrike(int fps){if(!probe)throw new InvalidOperationException();glass.tuning.heal=1000;glass.tuning.delay=0;frameInterval=1000.0/fps;effect.Budget.SetRate(fps);Strike(glass.scans[30]);glass.Release(glass.scans[30]);if(!surface.DesktopOnly)throw new InvalidOperationException("桌面叠加窗口位置或样式不正确");}
-    void Strike(LayoutKey loc){effect.Strike(loc);if(!drawing){nextFrame=clock.Elapsed.TotalMilliseconds;Draw();}}
+    void Strike(LayoutKey loc){effect.Strike(loc);if(sound!=null)sound.PlayStrike(effectId,loc);if(surface.VideoPlayer!=IntPtr.Zero&&loc!=null){int zone=loc.x<.34f?0:loc.x<.66f?1:2;PostMessage(surface.VideoPlayer,VideoWindow.PulseMessage,(IntPtr)zone,(IntPtr)(sound!=null?sound.LastCombo:0));}if(!drawing){nextFrame=clock.Elapsed.TotalMilliseconds;Draw();}}
     void ReleaseKey(LayoutKey key){effect.Release(key);if(!drawing&&effect.Active){nextFrame=clock.Elapsed.TotalMilliseconds;Draw();}}
     void Enable(bool enable){if(enable==registered)return;var d=new Device{page=1,usage=6,flags=enable?0x100u:1u,hwnd=enable?Handle:IntPtr.Zero};
         if(RegisterRawInputDevices(new[]{d},1,(uint)Marshal.SizeOf(typeof(Device)))){registered=enable;if(imeGuard!=null)imeGuard.SetEnabled(enable);}
@@ -202,8 +229,12 @@ internal sealed class Host : NativeWindow,IDisposable
             if(glass.geometry.Sync(target.Id))Idle();
             surface.SampleWallpaper=player==IntPtr.Zero&&Project.WallpaperIntegration;
             library.Configure(SkillOptions.Read());
+            var soundOpt=SoundOptions.Read();
+            if(sound!=null)sound.Configure(soundOpt);
+            library.Pop.PackId=soundOpt.pack;
             library.Portal.excludeDisplayId=target.Id;
             library.Portal.keyboardScreenBounds=target.Bounds;
+            effectId=string.IsNullOrEmpty(choice.Effect)?Project.Id:choice.Effect;
             IKeyEffect next=library.Select(choice.Effect);
             if(next!=effect){StopFrames();effect.Clear();surface.Hide();wormhole.Hide();effect=next;}
             surface.SetExcludeFromCapture(effect==library.Portal&&library.Portal.NeedsKeyboardCapture);
@@ -245,5 +276,5 @@ internal sealed class Host : NativeWindow,IDisposable
         }
         base.WndProc(ref m);
     }
-    public void Dispose(){discovery.Dispose();Detach();if(imeGuard!=null){imeGuard.Dispose();imeGuard=null;}surface.Dispose();wormhole.Dispose();library.Dispose();glass.Dispose();hole.Dispose();WTSUnRegisterSessionNotification(Handle);DestroyHandle();Marshal.FreeHGlobal(input);}
+    public void Dispose(){discovery.Dispose();Detach();if(imeGuard!=null){imeGuard.Dispose();imeGuard=null;}if(sound!=null)sound.Dispose();surface.Dispose();wormhole.Dispose();library.Dispose();glass.Dispose();hole.Dispose();WTSUnRegisterSessionNotification(Handle);DestroyHandle();Marshal.FreeHGlobal(input);}
 }

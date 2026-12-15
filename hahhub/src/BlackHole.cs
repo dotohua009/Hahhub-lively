@@ -185,51 +185,65 @@ internal sealed class BlackHole : IKeyEffect,IDisposable {
         hole.UpdateEdge(now);
         var data=tile.LockBits(new Rectangle(0,0,Resolution,Resolution),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb);
         try{
-            var source=new Source{area=sample,pixels=src==null?IntPtr.Zero:src.Scan0,stride=src==null?0:src.Stride};
-            var dest=(byte*)data.Scan0;int stride=data.Stride;
-            foreach(var cell in disc){
-                float r=cell.radius,core=open*hole.edge[cell.angle],d=r-core;
-                float inward=Clamp((1-r)/(1-core)),pull=inward*(2-inward)*open;
-                int alpha=(int)(255*Clamp((1-r)*15)*Clamp(open*5)*opacity);
-                var target=(uint*)(dest+cell.y*stride)+cell.x;
-                if(d<-.024f&&alpha==255){*target=0xff02030a;continue;}
-                float lip=1-Clamp(Math.Abs(d-.018f)/.047f);
-                float arc=.56f+.30f*Sin(cell.angle*2+hole.phase-wave)+.14f*Sin(cell.angle*5+wave);
-                uint color=0x100f19;
-                if(src!=null){
-                    // Reverse-map the outer texture into a tightening spiral. Crossfade two streams at their wraps.
-                    float bend=pull*(.36f+.64f*gain)*(.91f+.09f*Sin(cell.angle*3+hole.phase));
-                    int turn=(int)(hole.twist*bend*(.18f+.68f*inward)*hole.spin*Angles);
-                    float radial=(1-r)*bend;
-                    uint a=Bent(ref source,box,cell.angle+(int)(turn*(.40f+phase)),r+radial*(.22f+.78f*phase));
-                    uint b=Bent(ref source,box,cell.angle+(int)(turn*(.40f+other)),r+radial*(.22f+.78f*other));
-                    color=Blend(b,a,(int)(weight*256));
-                }else alpha=(int)(alpha*Math.Max(Clamp((.13f-d)*7),lip*.85f));
-                float depth=Clamp((.10f-d)*8)*open;
-                color=Blend(color,0x060712,(int)(depth*166));
-                // Compressed bands of falling material catch light along the direction of shear.
-                float spiral=Math.Max(0,Sin(cell.angle*2+hole.phase+(int)(d*(1700+900*inward))*hole.spin+hole.spin*wave*2));
-                spiral*=spiral;spiral*=spiral;spiral*=spiral;
-                float fold=spiral*pull*Clamp(d*16);
-                uint reflection=Blend(color,0xf5efea,168);
-                color=Blend(color,reflection,(int)(fold*150));
-                float halo=1-Clamp(Math.Abs(d-.018f)/.088f);
-                color=Blend(color,(uint)rimColor,(int)(halo*halo*arc*open*76));
-                color=Blend(color,Blend((uint)rimColor,0xffffff,42),(int)(lip*lip*arc*open*225));
-                if(enhanced){
-                    // A tilted accretion band crosses the near rim and arcs above the far rim.
-                    float x=cell.u,y=cell.v+x*.25f,orb=open*.64f;
-                    float near=Clamp(1-Math.Abs(y-.045f*open)/(.024f+.044f*open))*Clamp((orb-Math.Abs(x))*16)*Clamp((d+.035f)*20);
-                    float curve=Clamp(1-Math.Abs(r-core-.055f)/.056f)*Clamp((-y+.07f)*7);
-                    float streak=.48f+.52f*Sin(cell.angle*5+(int)(d*2400)-wave*2);
-                    float glow=Clamp((near+curve*.89f)*(.64f+.36f*streak))*open;
-                    color=Blend(color,Blend(0xffb369,(uint)rimColor,88),(int)(glow*243));
-                    if(src==null)alpha=Math.Max(alpha,(int)(glow*opacity*235));
+            IntPtr dstBase=data.Scan0, srcBase=src==null?IntPtr.Zero:src.Scan0;
+            int stride=data.Stride, srcStride=src==null?0:src.Stride;
+            bool hasSrc=src!=null;
+            int rimC=rimColor; bool enh=enhanced;
+            int total=disc.Length;
+            int bands=Math.Min(6,Environment.ProcessorCount);
+            Parallel.For(0,bands,band=>{
+                int i0=total*band/bands, i1=total*(band+1)/bands;
+                var source=new Source{area=sample,pixels=srcBase,stride=srcStride};
+                var dest=(byte*)dstBase;
+                for(int idx=i0;idx<i1;idx++){
+                    var cell=disc[idx];
+                    float r=cell.radius,core=open*hole.edge[cell.angle],d=r-core;
+                    float inward=Clamp((1-r)/(1-core)),pull=inward*(2-inward)*open;
+                    int alpha=(int)(255*Clamp((1-r)*15)*Clamp(open*5)*opacity);
+                    var target=(uint*)(dest+cell.y*stride)+cell.x;
+                    if(d<-.024f&&alpha==255){*target=0xff02030a;continue;}
+                    float lip=1-Clamp(Math.Abs(d-.018f)/.047f);
+                    float arc=.56f+.30f*Sin(cell.angle*2+hole.phase-wave)+.14f*Sin(cell.angle*5+wave);
+                    uint color=0x100f19;
+                    if(hasSrc){
+                        // Reverse-map the outer texture into a tightening spiral. Crossfade two streams at their wraps.
+                        float bend=pull*(.36f+.64f*gain)*(.91f+.09f*Sin(cell.angle*3+hole.phase));
+                        int turn=(int)(hole.twist*bend*(.18f+.68f*inward)*hole.spin*Angles);
+                        float radial=(1-r)*bend;
+                        uint a=Bent(ref source,box,cell.angle+(int)(turn*(.40f+phase)),r+radial*(.22f+.78f*phase));
+                        uint b=Bent(ref source,box,cell.angle+(int)(turn*(.40f+other)),r+radial*(.22f+.78f*other));
+                        color=Blend(b,a,(int)(weight*256));
+                    }else alpha=(int)(alpha*Math.Max(Clamp((.13f-d)*7),lip*.85f));
+                    float depth=Clamp((.10f-d)*8)*open;
+                    color=Blend(color,0x060712,(int)(depth*166));
+                    // Compressed bands of falling material catch light along the direction of shear.
+                    float spiral=Math.Max(0,Sin(cell.angle*2+hole.phase+(int)(d*(1700+900*inward))*hole.spin+hole.spin*wave*2));
+                    spiral*=spiral;spiral*=spiral;spiral*=spiral;
+                    float fold=spiral*pull*Clamp(d*16);
+                    uint reflection=Blend(color,0xf5efea,168);
+                    color=Blend(color,reflection,(int)(fold*150));
+                    float halo=1-Clamp(Math.Abs(d-.018f)/.092f);
+                    // Relativistic Doppler beaming: approaching rim side glows crisper than receding side.
+                    float doppler=.76f+.32f*Sin(cell.angle-hole.phase*hole.spin+Angles/8);
+                    float beam=arc*doppler;
+                    color=Blend(color,(uint)rimC,(int)Math.Min(240,halo*halo*beam*open*84));
+                    color=Blend(color,Blend((uint)rimC,0xffffff,62),(int)Math.Min(250,lip*lip*beam*open*236));
+                    if(enh){
+                        // A tilted accretion band crosses the near rim and arcs above the far rim.
+                        float x=cell.u,y=cell.v+x*.25f,orb=open*.66f;
+                        float near=Clamp(1-Math.Abs(y-.045f*open)/(.025f+.045f*open))*Clamp((orb-Math.Abs(x))*16)*Clamp((d+.035f)*20);
+                        float curve=Clamp(1-Math.Abs(r-core-.055f)/.058f)*Clamp((-y+.07f)*7);
+                        float streak=.46f+.54f*Sin(cell.angle*5+(int)(d*2400)-wave*2);
+                        float glow=Clamp((near+curve*.92f)*(.62f+.38f*streak))*open;
+                        uint diskTone=Blend(0xffa654,0xfff3d0,(int)(Clamp(glow*1.25f)*165));
+                        color=Blend(color,Blend(diskTone,(uint)rimC,72),(int)(glow*246));
+                        if(!hasSrc)alpha=Math.Max(alpha,(int)(glow*opacity*238));
+                    }
+                    color=Blend(color,0x02030a,(int)(Clamp(-d*46)*256));
+                    uint pixel=Blend(0,color,alpha==255?256:alpha);
+                    *target=((uint)alpha<<24)|pixel;
                 }
-                color=Blend(color,0x02030a,(int)(Clamp(-d*46)*256));
-                uint pixel=Blend(0,color,alpha==255?256:alpha);
-                *target=((uint)alpha<<24)|pixel;
-            }
+            });
         }finally{tile.UnlockBits(data);}
     }
     static uint MixPixel(uint a,uint b,int weight){

@@ -37,40 +37,65 @@ internal sealed class Tendrils : SkillScene,IDisposable {
         float h=(hue-(float)Math.Floor(hue))*6;int i=(int)h%6;
         return Mix(spectrum[i],spectrum[(i+1)%6],h-(int)h);
     }
-    void Tube(Joint a,Joint b,int pigment,int stripe){
+    unsafe void Tube(Joint a,Joint b,int pigment,int stripe){
         float dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
         float inv=1/Math.Max(.001f,len2),rad=Math.Max(a.r,b.r)+1;
         int x0=Math.Max(0,(int)(Math.Min(a.x,b.x)-rad)),x1=Math.Min(width-1,(int)(Math.Max(a.x,b.x)+rad));
         int y0=Math.Max(0,(int)(Math.Min(a.y,b.y)-rad)),y1=Math.Min(height-1,(int)(Math.Max(a.y,b.y)+rad));
+        if(x0>x1||y0>y1)return;
         int red=pigment>>16,green=(pigment>>8)&255,blue=pigment&255;
-        for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){
-            float t=((x-a.x)*dx+(y-a.y)*dy)*inv;t=t<0?0:t>1?1:t;float r=a.r+(b.r-a.r)*t;
-            float u=(x-a.x-t*dx)/r,v=(y-a.y-t*dy)/r,d=u*u+v*v;
-            if(d>=1)continue;
-            float nz=normal[(int)(d*512)],z=a.z+(b.z-a.z)*t+nz*r;
-            int pos=y*stride+x;
-            if(z<depth[pos])continue;
-            float nd=Math.Max(0,-u*.48f-v*.64f+nz*.54f);
-            float spec=Math.Max(0,-u*.28f-v*.40f+nz*.87f);
-            spec*=spec;spec*=spec;spec*=spec;spec*=spec;
-            int grain=((x*29+y*37+stripe*7)&15);
-            float light=.17f+.78f*nd+.07f*(1-nz)+grain*.0027f;
-            float gloss=spec*84+(1-nz)*9;
-            int alpha=Math.Min(255,(int)((1-d)*r*240)+35);
-            int rr=Math.Min(255,(int)(red*light+gloss+10)),gg=Math.Min(255,(int)(green*light+gloss+4)),bb=Math.Min(255,(int)(blue*light+gloss+8));
-            if(alpha<255&&depth[pos]>0 && ((uint)pixels[pos]>>24)>190)alpha=255;
-            pixels[pos]=(alpha<<24)|((rr*alpha/255)<<16)|((gg*alpha/255)<<8)|(bb*alpha/255);depth[pos]=z;
+        float dr=b.r-a.r,dz=b.z-a.z;
+        fixed(int* pix=pixels)
+        fixed(float* dep=depth, norm=normal){
+            for(int y=y0;y<=y1;y++){
+                int row=y*stride;float oy=y-a.y;
+                for(int x=x0;x<=x1;x++){
+                    float ox=x-a.x;
+                    float t=(ox*dx+oy*dy)*inv;if(t<0)t=0;else if(t>1)t=1;
+                    float r=a.r+dr*t,invR=1f/r;
+                    float u=(ox-t*dx)*invR,v=(oy-t*dy)*invR,d=u*u+v*v;
+                    if(d>=1)continue;
+                    float nz=norm[(int)(d*512f)],z=a.z+dz*t+nz*r;
+                    int pos=row+x;
+                    if(z<dep[pos])continue;
+                    float nd=-u*.48f-v*.64f+nz*.54f;if(nd<0)nd=0;
+                    float spec=-u*.28f-v*.40f+nz*.87f;if(spec<0)spec=0;
+                    spec*=spec;spec*=spec;spec*=spec;spec*=spec;
+                    float specWet=spec*spec;
+                    float fresnel=(1-nz)*(1-nz);
+                    int grain=((x*29+y*37+stripe*7)&15);
+                    float light=.18f+.78f*nd+.14f*fresnel+grain*.0027f;
+                    float gloss=spec*78+specWet*68+fresnel*24;
+                    int alpha=(int)((1-d)*r*240)+35;if(alpha>255)alpha=255;
+                    int rr=(int)(red*light+gloss+12);if(rr>255)rr=255;
+                    int gg=(int)(green*light+gloss+6);if(gg>255)gg=255;
+                    int bb=(int)(blue*light+gloss+12);if(bb>255)bb=255;
+                    if(alpha<255&&dep[pos]>0 && ((uint)pix[pos]>>24)>190)alpha=255;
+                    pix[pos]=(alpha<<24)|((rr*alpha/255)<<16)|((gg*alpha/255)<<8)|(bb*alpha/255);dep[pos]=z;
+                }
+            }
         }
     }
-    void Sucker(Joint j,float nx,float ny,int pigment){
+    unsafe void Sucker(Joint j,float nx,float ny,int pigment){
         float r=j.r*.28f;if(r<.65f)return;
         float cx=j.x+nx*j.r*.49f,cy=j.y+ny*j.r*.49f;
-        int shade=Mix(pigment,0xf6c7b8,.65f),dark=Mix(pigment,0x301a30,.6f);
-        for(int y=Math.Max(0,(int)(cy-r));y<Math.Min(height,cy+r+1);y++)for(int x=Math.Max(0,(int)(cx-r));x<Math.Min(width,cx+r+1);x++){
-            float u=(x-cx)/r,v=(y-cy)/r,d=u*u+v*v;
-            if(d>=1)continue;int pos=y*stride+x;float z=j.z+j.r*.91f;
-            if(depth[pos]>z+.6f)continue;
-            pixels[pos]=unchecked((int)0xff000000)|(d<.26f?dark:shade);depth[pos]=z;
+        int rim=Mix(pigment,0xffebd8,.78f),shade=Mix(pigment,0xf6c7b8,.62f),dark=Mix(pigment,0x241228,.68f);
+        int y0=Math.Max(0,(int)(cy-r)),y1=Math.Min(height,(int)(cy+r+1));
+        int x0=Math.Max(0,(int)(cx-r)),x1=Math.Min(width,(int)(cx+r+1));
+        if(x0>=x1||y0>=y1)return;
+        float invR=1f/r,z=j.z+j.r*.91f,zLim=z+.6f;
+        fixed(int* pix=pixels)
+        fixed(float* dep=depth){
+            for(int y=y0;y<y1;y++){
+                float v=(y-cy)*invR,v2=v*v;int row=y*stride;
+                for(int x=x0;x<x1;x++){
+                    float u=(x-cx)*invR,d=u*u+v2;
+                    if(d>=1)continue;int pos=row+x;
+                    if(dep[pos]>zLim)continue;
+                    int col=d<.28f?dark:(d<.68f&&u+v<-.15f?rim:shade);
+                    pix[pos]=unchecked((int)0xff000000)|col;dep[pos]=z;
+                }
+            }
         }
     }
     void GrowCluster(Contact p,KeycapRim rim,Contact neighbor,int side,int group,int groups,double held,float fade){

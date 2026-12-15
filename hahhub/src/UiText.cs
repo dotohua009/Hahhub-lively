@@ -178,11 +178,36 @@ internal static class UiText
         {"Edge glow","边缘辉光"},
         {"Choose edge glow color","选择边缘辉光颜色"},
         {"Edge glow saved.","边缘辉光颜色已保存。"},
+        {"Pop Chime","萌音弹跳"},
+        {"Zoned Left / Center / Right comic bubbles & sound bursts designed to pair with dynamic character wallpapers.","左 / 中 / 右三区联动漫画拟声气泡与音效，专为动态角色壁纸（如吉伊卡哇三小只）打造。"},
+        {"Key sound","按键音效"},
+        {"Sound volume","音效音量"},
+        {"Sound pack","音效包"},
+        {"Follow effect","跟随当前特效"},
+        {"Combo pitch bounce","抽象连击变调"},
+        {"Open sound packs folder…","打开自定义音效包目录…"},
+        {"Sound settings saved.","音效设置已保存。"},
+        {"Built-in & local wallpapers","内置动态壁纸 / 本地文件"},
+        {"Wallpaper","动态壁纸"},
+        {"Scene mode","画面模式"},
+        {"Start wallpaper","开启壁纸"},
+        {"Local MP4 / GIF…","选择本地视频 / 动图…"},
+        {"Open wallpapers folder…","打开自定义壁纸目录…"},
+        {"Launch Chiikawa Trio wallpaper","一键开启三小只动态壁纸"},
+        {"Stop wallpaper","停止动态壁纸"},
+        {"Live wallpaper active","动态壁纸运行中"},
+        {"Wallpaper files could not be found.","未找到壁纸文件。"},
+        {"Selected wallpaper file does not exist.","所选壁纸文件不存在。"},
+        {"Select an MP4, WebM, M4V, GIF, WebP or HTML wallpaper file.","请选择 MP4、WebM、M4V、GIF、WebP 或 HTML 壁纸文件。"},
+        {"The wallpaper could not load. Try again.","动态壁纸加载失败，请重试。"},
+        {"No built-in wallpaper found.","未找到内置动态壁纸。"},
+        {"Interactive wallpaper works without Wallpaper Engine and pulses with left / center / right keypresses.","内置动态壁纸无需第三方壁纸软件，敲击左 / 中 / 右键区时角色实时联动蹦跳与发声。"},
     };
     public static void Load(){Chinese=File.Exists(preference)&&File.ReadAllText(preference).Trim()=="zh-CN";}
     public static void Save(bool chinese){Project.Atomic(preference,chinese?"zh-CN":"en");Chinese=chinese;}
     public static string T(string english){
-        return Chinese?ChineseText[english]:english;
+        string value;
+        return Chinese&&ChineseText.TryGetValue(english,out value)?value:english;
     }
     public static void Apply(Window window){
         foreach(var pair in ChineseText)window.Resources[pair.Key]=Chinese?pair.Value:pair.Key;

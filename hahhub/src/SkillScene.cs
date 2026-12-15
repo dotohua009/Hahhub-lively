@@ -64,6 +64,10 @@ internal abstract class SkillScene : IKeyEffect {
         return Rectangle.Intersect(new Rectangle(0,0,w,h),Rectangle.FromLTRB((int)Math.Floor(r.Left*w/1920)-2,(int)Math.Floor(r.Top*h/720)-2,(int)Math.Ceiling(r.Right*w/1920)+2,(int)Math.Ceiling(r.Bottom*h/720)+2));
     }
     public virtual Rectangle SampleArea(int w,int h){return Rectangle.Empty;}
+    public virtual bool SupportsDesktopDirect { get { return false; } }
+    public virtual void DrawDesktop(Surface.Dib dib,int w,int h,Bitmap image,Rectangle sample){
+        using(var g=Graphics.FromImage(dib.bitmap))Draw(g,w,h,0,0,image,sample);
+    }
     public void Draw(Graphics g,int w,int h,int dx,int dy,Bitmap image,Rectangle sample){
         if(!Active)return;
         var state=g.Save();

@@ -111,9 +111,11 @@ internal sealed class FrostLance : SkillScene,IDisposable {
                 if(v<shoulder*(.65f+across*.45f))facet+=.20f;
                 float grain=Noise(i+17,x/3+(y/7)*151)*.045f+.026f*Sin(76*across+7*v+i);
                 float fissure=Unit(1-Math.Abs(v-.69f+.16f*across+.07f*Sin(6*across+i))*82);
-                float edge=Unit(1-Math.Min(u-left,right-u)*36),line=Unit(1-seam*23);
-                int color=Mix(0x0b3959,0xc9f7ff,Unit(facet+grain+edge*.24f+line*.51f+fissure*.17f));
-                float clarity=Unit(.51f+facet*.42f+edge*.21f+line*.26f+fissure*.14f);
+                float fissure2=Unit(1-Math.Abs(v-.38f-.19f*across+.05f*Cos(7*across-i))*92)*.72f;
+                float tipFrost=Unit(1-v/.18f)*.22f;
+                float edge=Unit(1-Math.Min(u-left,right-u)*36),line=Unit(1-seam*21);
+                int color=Mix(0x0b3959,0xd4faff,Unit(facet+grain+edge*.28f+line*.56f+(fissure+fissure2)*.18f+tipFrost));
+                float clarity=Unit(.51f+facet*.42f+edge*.23f+line*.28f+fissure*.15f+tipFrost*.35f);
                 int a=(int)(255*clarity*Unit((u-left)*tile.w)*Unit((right-u)*tile.w)*Unit((1-v)*21));
                 tile.data[y*tile.w+x]=(uint)(a<<24|((color>>16&255)*a/255)<<16|((color>>8&255)*a/255)<<8|(color&255)*a/255);
             }
@@ -142,15 +144,24 @@ internal sealed class FrostLance : SkillScene,IDisposable {
             float along=reach*.47f;
             layer.Stamp(crystals.Value[blade.tile],foot.X+Cos(turn)*along,foot.Y+Sin(turn)*along,
                 thickness,reach,turn+1.5708f,alpha);
-            // Shed a few grains from an advancing tip, local to the growing cluster.
+            // Shed a few crisp ice grains from an advancing tip, local to the growing cluster.
             if(blade.length>.58f&&growth>.18f&&growth<.97f){
                 float drift=(elapsed/(300+blade.duration*.13f)+blade.tile*.23f)%1;
                 var tip=At(foot,Cos(turn)*(reach+9*drift),Sin(turn)*(reach+9*drift)-5*drift);
-                layer.Stroke(tip,At(tip,1.2f,-1.8f),0xcdf4ff,.72f*fade*Sin(drift*Math.PI),1.6f);
+                float sparkAlpha=.80f*fade*Sin(drift*Math.PI);
+                layer.Stroke(tip,At(tip,1.4f,-2.0f),0xdbfaff,sparkAlpha,1.7f);
+                var mist=At(foot,Cos(turn)*(reach+4+6*drift)-Sin(turn)*3.5f,Sin(turn)*(reach+4+6*drift)+Cos(turn)*3.5f);
+                layer.Stroke(mist,At(mist,-1.1f,-1.1f),0x9be6ff,sparkAlpha*.58f,1.2f);
             }
         }
     }
-    protected override void Paint(Graphics g,int w,int h,Bitmap image,Rectangle sample){
+    public override bool SupportsDesktopDirect { get { return true; } }
+    public override unsafe void DrawDesktop(Surface.Dib dib,int w,int h,Bitmap image,Rectangle sample){
+        if(!Active)return;
+        if(w!=1920||h!=720||RenderWorld.X!=0||RenderWorld.Y!=0||RenderWorld.Width!=1920||RenderWorld.Height!=720){base.DrawDesktop(dib,w,h,image,sample);return;}
+        RenderLayer();layer.BlitTo((uint*)dib.pixels,w,h);
+    }
+    void RenderLayer(){
         BeginLayer(ref layer,.80f);
         foreach(var p in contacts){
             var rim=new KeycapRim(p.key.cap,2);
@@ -159,6 +170,9 @@ internal sealed class FrostLance : SkillScene,IDisposable {
             float fade=Fade(p);
             foreach(var cluster in growthPlans.GetValue(p,Plan))DrawCluster(rim,cluster,unit,age,fade);
         }
+    }
+    protected override void Paint(Graphics g,int w,int h,Bitmap image,Rectangle sample){
+        RenderLayer();
         layer.Present(g);
     }
 }

@@ -189,8 +189,8 @@ internal sealed class InkSplash : IKeyEffect {
             float cx=Math.Max(0,Math.Abs(u)-.71f),cy=Math.Max(0,Math.Abs(v)-.71f);
             float sdf=(float)Math.Sqrt(cx*cx+cy*cy)-.27f;
             float cover=Math.Max(0,Math.Min(1,-sdf*12));
-            float wet=(float)(.50+.19*Math.Cos(u*3.2+v*2.4)+.12*Math.Sin(u*5-v*4)+.14*Math.Exp(-55*(sdf+.09)*(sdf+.09)));
-            dst[y*w+x]=color[(int)(255*cover*wet)];
+            float wet=(float)(.50+.19*Math.Cos(u*3.2+v*2.4)+.12*Math.Sin(u*5-v*4)+.16*Math.Exp(-55*(sdf+.09)*(sdf+.09))+.14*Math.Exp(-14*((u+.42)*(u+.42)+(v+.44)*(v+.44))));
+            dst[y*w+x]=color[Math.Min(255,(int)(255*cover*wet))];
         }
     }
     public void Release(LayoutKey key){
@@ -254,6 +254,12 @@ internal sealed class InkSplash : IKeyEffect {
                 using(var brush=new SolidBrush(Color.FromArgb(135,s.color)))
                 using(var pen=new Pen(Color.FromArgb(102,s.color),.016f)){
                     g.FillPath(brush,s.body);g.FillPath(s.wet,s.body);g.DrawPath(pen,s.body);
+                    // Wet paint specular crescent inside the core body.
+                    using(var spec=new SolidBrush(Color.FromArgb(62,255,255,255))){
+                        var sb=s.body.GetBounds();
+                        float sw=sb.Width*.28f,sh=sb.Height*.16f;
+                        g.FillEllipse(spec,sb.X+sb.Width*.24f,sb.Y+sb.Height*.20f,sw,sh);
+                    }
                     if(s.enhanced){
                         // Broken, offset brush strokes stay attached to the baked outline.
                         var contour=s.body.PathPoints;

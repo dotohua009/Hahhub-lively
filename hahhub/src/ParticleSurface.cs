@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 // Batch many premultiplied sprites into one partial overlay. All coordinates passed by effects are calibrated pixels.
 internal sealed class ParticleSprite : IDisposable {
@@ -139,16 +140,37 @@ internal sealed class ParticleSurface : IDisposable {
             }
         }
     }
-    // A subpixel ember is distributed across four pixels so thin trails remain continuous.
-    void Spot(float x,float y,uint color,bool additive){
-        int ix=(int)Math.Floor(x),iy=(int)Math.Floor(y);
-        if(ix<0||ix+1>=w||iy<0||iy+1>=h)return;
-        int ax=(int)((x-ix)*255),ay=(int)((y-iy)*255),i=iy*w+ix;
-        Accumulate(i,color,(256-ax)*(256-ay),additive);Accumulate(i+1,color,ax*(256-ay),additive);
-        Accumulate(i+w,color,(256-ax)*ay,additive);Accumulate(i+w+1,color,ax*ay,additive);
+    int[] colMap;
+    void EnsureColMap(int dstW){
+        if(colMap==null||colMap.Length!=dstW){
+            colMap=new int[dstW];
+            int stepX=(int)(((long)w<<16)/dstW);
+            int sxFp=stepX>>1;
+            for(int x=0;x<dstW;x++,sxFp+=stepX){
+                int sx=sxFp>>16;if(sx>=w)sx=w-1;
+                colMap[x]=sx;
+            }
+        }
     }
-    void Accumulate(int i,uint c,int weight,bool additive){
-        if(weight>255){uint v=Dim(c,(uint)(weight>>8));data[i]=additive?AddGlow(v,data[i]):Over(v,data[i]);}
+    // A subpixel ember is distributed across four pixels so thin trails remain continuous.
+    unsafe void SpotPtr(uint* dst,float x,float y,uint color,bool additive){
+        int ix=(int)x;if(x<ix)ix--;
+        int iy=(int)y;if(y<iy)iy--;
+        if((uint)ix>=(uint)(w-1)||(uint)iy>=(uint)(h-1))return;
+        int ax=(int)((x-ix)*255f),ay=(int)((y-iy)*255f),i=iy*w+ix;
+        int invAx=256-ax,invAy=256-ay;
+        int w0=invAx*invAy,w1=ax*invAy,w2=invAx*ay,w3=ax*ay;
+        if(additive){
+            if(w0>255)dst[i]=AddGlow(Dim(color,(uint)(w0>>8)),dst[i]);
+            if(w1>255)dst[i+1]=AddGlow(Dim(color,(uint)(w1>>8)),dst[i+1]);
+            if(w2>255)dst[i+w]=AddGlow(Dim(color,(uint)(w2>>8)),dst[i+w]);
+            if(w3>255)dst[i+w+1]=AddGlow(Dim(color,(uint)(w3>>8)),dst[i+w+1]);
+        }else{
+            if(w0>255)dst[i]=Over(Dim(color,(uint)(w0>>8)),dst[i]);
+            if(w1>255)dst[i+1]=Over(Dim(color,(uint)(w1>>8)),dst[i+1]);
+            if(w2>255)dst[i+w]=Over(Dim(color,(uint)(w2>>8)),dst[i+w]);
+            if(w3>255)dst[i+w+1]=Over(Dim(color,(uint)(w3>>8)),dst[i+w+1]);
+        }
     }
     public void Stroke(PointF a,PointF b,int rgb,float opacity,float width){
         StrokeCore(a,b,rgb,opacity,width,false);
@@ -156,7 +178,7 @@ internal sealed class ParticleSurface : IDisposable {
     public void StrokeAdd(PointF a,PointF b,int rgb,float opacity,float width){
         StrokeCore(a,b,rgb,opacity,width,true);
     }
-    void StrokeCore(PointF a,PointF b,int rgb,float opacity,float width,bool additive){
+    unsafe void StrokeCore(PointF a,PointF b,int rgb,float opacity,float width,bool additive){
         if(opacity<=0)return;
         float x=(a.X-World.X)*scale,y=(a.Y-World.Y)*scale,dx=(b.X-a.X)*scale,dy=(b.Y-a.Y)*scale;
         int n=Math.Max(1,(int)Math.Ceiling(Math.Max(Math.Abs(dx),Math.Abs(dy))));
@@ -164,7 +186,10 @@ internal sealed class ParticleSurface : IDisposable {
         int left=Math.Max(0,(int)Math.Floor(Math.Min(x,x+dx))-1),top=Math.Max(0,(int)Math.Floor(Math.Min(y,y+dy))-1);
         int right=Math.Min(w,(int)Math.Ceiling(Math.Max(x,x+dx))+2),bottom=Math.Min(h,(int)Math.Ceiling(Math.Max(y,y+dy))+2);
         if(left>=right||top>=bottom)return;Touch(left,top,right,bottom);
-        dx/=n;dy/=n;for(int i=0;i<=n;i++,x+=dx,y+=dy)Spot(x,y,color,additive);
+        dx/=n;dy/=n;
+        fixed(uint* dst=data){
+            for(int i=0;i<=n;i++,x+=dx,y+=dy)SpotPtr(dst,x,y,color,additive);
+        }
     }
     public unsafe void BlitTo(uint* dstPixels,int dstW,int dstH){
         if(dstPixels==null||dstW<=0||dstH<=0)return;
@@ -174,61 +199,82 @@ internal sealed class ParticleSurface : IDisposable {
             if((total&1)!=0)dstPixels[total-1]=0;
             return;
         }
-        int stepX=(int)(((long)w<<16)/dstW), stepY=(int)(((long)h<<16)/dstH);
-        int syFp=stepY>>1;
-        fixed(uint* src=data){
-            for(int y=0;y<dstH;y++,syFp+=stepY){
-                int sy=syFp>>16;if(sy>=h)sy=h-1;
-                uint* dRow=dstPixels+y*dstW;
-                if(sy<area.Top||sy>=area.Bottom){
-                    ulong* d64=(ulong*)dRow;int pairs=dstW>>1;
-                    for(int i=0;i<pairs;i++)d64[i]=0;
-                    if((dstW&1)!=0)dRow[dstW-1]=0;
-                    continue;
+        EnsureColMap(dstW);
+        int stepY=(int)(((long)h<<16)/dstH);
+        int aTop=area.Top,aBot=area.Bottom;
+        int dx0=Math.Max(0,(int)((long)area.Left*dstW/w)-1);
+        int dx1=Math.Min(dstW,(int)(((long)area.Right*dstW+w-1)/w)+1);
+        IntPtr dstPtr=(IntPtr)dstPixels;
+        fixed(uint* srcPtr=data)
+        fixed(int* mapPtr=colMap){
+            IntPtr sBase=(IntPtr)srcPtr, mBase=(IntPtr)mapPtr;
+            int srcW=w,srcH=h;
+            int bands=(dstH>=240&&(long)(dx1-dx0)*dstH>=180000)?Math.Min(4,Environment.ProcessorCount):1;
+            Action<int> run=band=>{
+                int y0=dstH*band/bands, y1=dstH*(band+1)/bands;
+                uint* dp=(uint*)dstPtr, sp=(uint*)sBase; int* mp=(int*)mBase;
+                int syFp=(stepY>>1)+y0*stepY;
+                for(int y=y0;y<y1;y++,syFp+=stepY){
+                    int sy=syFp>>16;if(sy>=srcH)sy=srcH-1;
+                    uint* dRow=dp+y*dstW;
+                    if(sy<aTop||sy>=aBot){
+                        ulong* d64=(ulong*)dRow;int pairs=dstW>>1;
+                        for(int i=0;i<pairs;i++)d64[i]=0;
+                        if((dstW&1)!=0)dRow[dstW-1]=0;
+                        continue;
+                    }
+                    if(dx0>0){
+                        ulong* d64=(ulong*)dRow;int pairs=dx0>>1;
+                        for(int i=0;i<pairs;i++)d64[i]=0;
+                        if((dx0&1)!=0)dRow[dx0-1]=0;
+                    }
+                    uint* sRow=sp+sy*srcW;
+                    for(int x=dx0;x<dx1;x++)dRow[x]=sRow[mp[x]];
+                    if(dx1<dstW){
+                        int tail=dstW-dx1;
+                        for(int x=dx1;x<dstW;x++)dRow[x]=0;
+                    }
                 }
-                uint* sRow=src+sy*w;
-                int sxFp=stepX>>1;
-                for(int x=0;x<dstW;x++,sxFp+=stepX){
-                    int sx=sxFp>>16;if(sx>=w)sx=w-1;
-                    dRow[x]=sRow[sx];
-                }
-            }
+            };
+            if(bands==1)run(0);else Parallel.For(0,bands,run);
         }
     }
     public unsafe void BlitOverTo(uint* dstPixels,int dstW,int dstH){
         if(dstPixels==null||dstW<=0||dstH<=0||area.IsEmpty)return;
-        int y0=Math.Max(0,area.Top), y1=Math.Min(h,area.Bottom);
-        int x0=Math.Max(0,area.Left), x1=Math.Min(w,area.Right);
-        if(x0>=x1||y0>=y1)return;
-        double scaleX=(double)dstW/w, scaleY=(double)dstH/h;
-        fixed(uint* src=data){
-            for(int sy=y0;sy<y1;sy++){
-                uint* sRow=src+sy*w;
-                int dy0=(int)(sy*scaleY), dy1=(int)((sy+1)*scaleY);
-                if(dy1<=dy0)dy1=dy0+1;if(dy1>dstH)dy1=dstH;
-                for(int sx=x0;sx<x1;sx++){
-                    uint pix=sRow[sx];
-                    if(pix==0)continue;
-                    int dx0=(int)(sx*scaleX), dx1=(int)((sx+1)*scaleX);
-                    if(dx1<=dx0)dx1=dx0+1;if(dx1>dstW)dx1=dstW;
-                    uint a=pix>>24;
-                    if(a==255){
-                        for(int dy=dy0;dy<dy1;dy++){
-                            uint* dRow=dstPixels+dy*dstW;
-                            for(int dx=dx0;dx<dx1;dx++)dRow[dx]=pix;
-                        }
-                    }else{
-                        uint inv=256-a;
-                        for(int dy=dy0;dy<dy1;dy++){
-                            uint* dRow=dstPixels+dy*dstW;
-                            for(int dx=dx0;dx<dx1;dx++){
-                                uint d=dRow[dx];
-                                dRow[dx]=d==0?pix:pix+Dim(d,inv);
-                            }
-                        }
+        EnsureColMap(dstW);
+        int dy0=Math.Max(0,(int)((long)area.Top*dstH/h)-1);
+        int dy1=Math.Min(dstH,(int)(((long)area.Bottom*dstH+h-1)/h)+1);
+        int dx0=Math.Max(0,(int)((long)area.Left*dstW/w)-1);
+        int dx1=Math.Min(dstW,(int)(((long)area.Right*dstW+w-1)/w)+1);
+        if(dx0>=dx1||dy0>=dy1)return;
+        int stepY=(int)(((long)h<<16)/dstH);
+        int aTop=area.Top,aBot=area.Bottom;
+        IntPtr dstPtr=(IntPtr)dstPixels;
+        fixed(uint* srcPtr=data)
+        fixed(int* mapPtr=colMap){
+            IntPtr sBase=(IntPtr)srcPtr, mBase=(IntPtr)mapPtr;
+            int srcW=w,srcH=h;
+            int rows=dy1-dy0;
+            int bands=(rows>=120&&(long)(dx1-dx0)*rows>=100000)?Math.Min(6,Environment.ProcessorCount):1;
+            Action<int> run=band=>{
+                int y0=dy0+rows*band/bands, y1=dy0+rows*(band+1)/bands;
+                uint* dp=(uint*)dstPtr, sp=(uint*)sBase; int* mp=(int*)mBase;
+                int syFp=(stepY>>1)+y0*stepY;
+                for(int y=y0;y<y1;y++,syFp+=stepY){
+                    int sy=syFp>>16;if(sy>=srcH)sy=srcH-1;
+                    if(sy<aTop||sy>=aBot)continue;
+                    uint* sRow=sp+sy*srcW;
+                    uint* dRow=dp+y*dstW;
+                    for(int x=dx0;x<dx1;x++){
+                        uint pix=sRow[mp[x]];
+                        if(pix==0)continue;
+                        uint a=pix>>24;
+                        if(a==255||dRow[x]==0)dRow[x]=pix;
+                        else dRow[x]=pix+Dim(dRow[x],256-a);
                     }
                 }
-            }
+            };
+            if(bands==1)run(0);else Parallel.For(0,bands,run);
         }
     }
     public void Present(Graphics g){

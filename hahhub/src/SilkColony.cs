@@ -158,6 +158,7 @@ internal sealed class SilkColony : SkillScene,IDisposable {
             g.SmoothingMode=SmoothingMode.AntiAlias;
             for(int h=0;h<Headings;h++)for(int p=0;p<Poses;p++){
                 var state=g.Save();g.TranslateTransform(tile*h+24,tile*p+24);g.RotateTransform(360f*h/Headings);g.ScaleTransform(1.5f,1.5f);
+                Dot(g,0x08070d,.32f,new PointF(0,2.2f),9.2f,6.6f);
                 for(int k=0;k<4;k++)for(int side=-1;side<=1;side+=2){
                     float walk=Sin((p/(float)Poses)*6.28+k*2.1+side)*2;
                     PointF hip=new PointF(3-k,side*1.3f),knee=new PointF(9-k*3.8f+walk*.45f,side*(4.6f+k*.46f)),ankle=new PointF(9-k*4.7f+walk,side*(8.4f+k*.4f)),foot=new PointF(13-k*6+walk,side*(12-Math.Abs(k-1.5f)));
@@ -167,7 +168,8 @@ internal sealed class SilkColony : SkillScene,IDisposable {
                 Dot(g,color,1,new PointF(-2,0),6,4);Dot(g,color,1,new PointF(5,0),3.4f,2.9f);
                 Dot(g,Mix(color,0x937a68,.38f),.95f,new PointF(-3,-.4f),3.1f,1.9f);
                 Dot(g,0xdca37c,.85f,new PointF(6.7f,-1),.72f,.58f);
-                Dot(g,Mix(color,0xbac8da,.42f),.92f,new PointF(-2,-1.7f),2.2f,.95f);g.Restore(state);
+                Dot(g,0xf3e4d0,.68f,new PointF(6.7f,1),.56f,.46f);
+                Dot(g,Mix(color,0xc6d8ec,.52f),.94f,new PointF(-2,-1.7f),2.2f,.95f);g.Restore(state);
             }
         }
         poses=new ParticleSprite[Headings*Poses];

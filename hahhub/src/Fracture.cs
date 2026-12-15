@@ -227,7 +227,7 @@ internal sealed class Glass : IKeyEffect,IDisposable
         return hit.scale*(float)Math.Sqrt(squared);
     }
     static Color Sample(Bitmap image,Rectangle sample,float x,float y){
-        return image.GetPixel(Math.Max(0,Math.Min(sample.Width-1,(int)x-sample.X)),Math.Max(0,Math.Min(sample.Height-1,(int)y-sample.Y)));
+        return GlassOptics.SamplePoint(image,sample,x,y);
     }
     static Color Glint(Color c){
         return Color.FromArgb(94+c.R*161/255,94+c.G*161/255,94+c.B*161/255);
@@ -254,18 +254,38 @@ internal sealed class Glass : IKeyEffect,IDisposable
         }
     }
     public void Draw(Graphics g,int w,int h,int dx,int dy){Draw(g,w,h,dx,dy,null,Rectangle.Empty);}
+    public void DrawDesktop(Surface.Dib dest,Graphics g,int w,int h,Bitmap wallpaper,Rectangle sample){
+        DrawInternal(g,dest,w,h,0,0,wallpaper,sample);
+    }
     public void Draw(Graphics g,int w,int h,int dx,int dy,Bitmap wallpaper,Rectangle sample){
+        DrawInternal(g,null,w,h,dx,dy,wallpaper,sample);
+    }
+    void DrawInternal(Graphics g,Surface.Dib dest,int w,int h,int dx,int dy,Bitmap wallpaper,Rectangle sample){
         double now=clock();float sx=720*data.pitch*w/1920,sy=data.pitch*h,unit=Math.Max(.65f,h/720f);
         Func<PointF,PointF> screen=p=>new PointF(p.X*sx-dx,p.Y*sy-dy);
-        g.SmoothingMode=SmoothingMode.AntiAlias;
         var neutral=Color.FromArgb(238,246,252);
         var rim=Color.FromArgb(unchecked((int)0xff000000)|rimColor);
+        // Pass 1: all optical shard refractions straight into memory (or g) before vector crack lines.
+        if(wallpaper!=null&&dest!=null){
+            foreach(var hit in hits.Values){
+                float front=hit.Reach(now);
+                var origin=screen(hit.origin);float xscale=sx*hit.scale,yscale=sy*hit.scale;
+                float radius=FrontRadius(hit,front,sx,sy);
+                optics.DrawDirect(dest,w,h,wallpaper,sample,origin,xscale,yscale,radius,front,hit.shape,unit,Budget.OpticalStep);
+            }
+        }
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        int detail=Budget.OpticalStep;
+        if(hits.Count>=2&&detail<2)detail=2;
+        if(hits.Count>=5&&detail<3)detail=3;
+        Ink batchNormal=null,batchLarge=null;
+        Color normalLight=neutral,largeLight=neutral;
         foreach(var hit in hits.Values){
             float front=hit.Reach(now);
             var origin=screen(hit.origin);float xscale=sx*hit.scale,yscale=sy*hit.scale;
             float radius=FrontRadius(hit,front,sx,sy);
-            if(wallpaper!=null)optics.Draw(g,wallpaper,sample,origin,xscale,yscale,radius,front,hit.shape,unit,dx,dy,Budget.OpticalStep);
-            else{
+            if(wallpaper!=null&&dest==null)optics.Draw(g,wallpaper,sample,origin,xscale,yscale,radius,front,hit.shape,unit,dx,dy,Budget.OpticalStep);
+            else if(wallpaper==null){
                 var faceState=g.Save();
                 using(var guard=new GraphicsPath()){
                     if(radius>.01f)guard.AddEllipse(origin.X-radius,origin.Y-radius,2*radius,2*radius);
@@ -280,22 +300,25 @@ internal sealed class Glass : IKeyEffect,IDisposable
                 }
                 g.Restore(faceState);
             }
-            var ink=new Ink();
+            var ink=hit.large?(batchLarge??(batchLarge=new Ink())):(batchNormal??(batchNormal=new Ink()));
+            if(wallpaper!=null){
+                var sampled=Glint(Sample(wallpaper,sample,origin.X+dx-24*unit,origin.Y+dy-32*unit));
+                if(hit.large)largeLight=sampled;else normalLight=sampled;
+            }
             foreach(var e in hit.shape.segments){
                 if(e[0]>=front)break;if(e[7]>hit.density)continue;
                 float f=Part(e,front);var a=new PointF(origin.X+e[2]*xscale,origin.Y+e[3]*yscale);
                 ink.Line((int)e[6],a,new PointF(a.X+f*(e[4]-e[2])*xscale,a.Y+f*(e[5]-e[3])*yscale));
             }
-            var edgeLight=wallpaper==null?neutral:Glint(Sample(wallpaper,sample,origin.X+dx-24*unit,origin.Y+dy-32*unit));
-            ink.Paint(g,1,unit*(hit.large?1.24f:1),edgeLight,rim,Budget.OpticalStep);
         }
         foreach(var j in joints){
-            var ink=new Ink();float remaining=j.Reach(now);
+            var ink=batchNormal??(batchNormal=new Ink());float remaining=j.Reach(now);
             for(int i=1;i<j.points.Length&&remaining>0;i++){
                 var a=j.points[i-1];var b=j.points[i];float len=Dist(a,b);
                 ink.Line(1,screen(a),screen(Lerp(a,b,Math.Min(1,remaining/Math.Max(.00001f,len)))));remaining-=len;
             }
-            ink.Paint(g,1,unit,neutral,rim,Budget.OpticalStep);
         }
+        if(batchNormal!=null)batchNormal.Paint(g,1,unit,normalLight,rim,detail);
+        if(batchLarge!=null)batchLarge.Paint(g,1,unit*1.24f,largeLight,rim,detail);
     }
 }

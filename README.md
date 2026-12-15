@@ -22,11 +22,12 @@ irm https://raw.githubusercontent.com/dotohua009/Hahhub-lively/main/install.ps1 
 | --- | --- |
 | Materials | Glitter Flow, Fracture, Ink Splash, Prism |
 | Weather | Frost Fog, Snowdrift, Frost Lance |
-| Creatures | Tendrils, Silk Colony |
+| Creatures | Tendrils, Silk Colony, Pop Chime |
 | Energy | Black Hole, Voxel Fuse, Sling Portal |
 
 Tap different sides of the keyboard to draw the reflective liquid across the board. Hold a key to frost its surface, grow an irregular cluster of ice spikes, or weave a web that draws spiders through the gaps. Voxel Fuse lets you set the delay before nearby blocks set each other off.
 
+- **Pop Chime & Built-in Live Wallpapers (v1.3.0)** adds a low-latency 24-voice stereo audio mixer (with per-effect DSP sounds, spatial key panning, combo pitch bounce, and bundled Left/Center/Right Chiikawa Trio voice packs), comic sound bubbles, plus native built-in & local MP4/WebM/GIF/HTML dynamic wallpapers directly inside hahhub—no Wallpaper Engine required—that pulse live with your keystrokes.
 - **Sling Portal** whips open a fiery Doctor Strange-style ring of sparks around the pressed key. Hold any key to continuously expand the portal across the entire keyboard display, merge touching rings, or press multiple distant keys to form an Eldritch spell array. Supports 1:1 native-pixel cross-display peeking with accretion-disk rotational edge blur, soft cut-edge feathering, an optional welding-arc wormhole overlay on the other display (keyboard-mapped by default, random optional, desktop-only guard), and desktop IME suppression.
 - **Fracture** starts a crack at the calibrated switch position. Hold to extend it, press a nearby key to influence its path, and release to let it heal in reverse after an adjustable delay.
 - **Black Hole** pulls the live image into a rotating, irregular opening. Adjacent keys merge their holes. Hold for about 4.7 seconds to swallow the display, then release to let the picture return.
@@ -44,7 +45,7 @@ Choose **Settings → Language** for English or 简体中文. **Settings → Upd
 
 ## 简体中文
 
-hahhub 是为透明屏键盘制作的 Windows 桌面程序。1.2.0 收录 12 种效果，分为材质、气象、生物和能量。新增奇异博士风格「悬戒传送门」，长按持续扩张直至覆盖整块键盘屏，支持 1:1 原生像素跨屏透视、吸积盘旋转边缘模糊、四向切边柔焦、另一屏强电焊虫洞叠加（默认按键盘位置映射、可选随机位置、可选双向画面对应及非桌面焦点自动隐藏），并新增设置页开机自启开关与桌面壁纸焦点防输入法干扰。流麻会流向敲得更频繁的一侧，霜雾从整块键帽散开，冰刺从边缘几个随机位置分批长出。选中键盘屏后，实体按键会在对应位置生成沿画面生长的裂纹，让周围纹理卷入黑洞，或从轴芯持续喷墨。泼墨范围和恢复时间可调，碎裂、黑洞与悬戒传送门支持独立设置辉光色。进入「设置 → 键位校准」，可分别对齐键帽、轴体和轴芯，每个显示器独立保存。视频上屏支持同一组交互，播放进度条和按钮放在控制面板里。最小化或点 × 后，视频和交互继续在托盘运行。
+hahhub 是为透明屏键盘制作的 Windows 桌面程序。1.3.0 收录 13 种效果，分为材质、气象、生物和能量：全面重构底层 60 FPS 并行渲染与异步壁纸采集管线并升级全套特效视觉质感（真 RGB 棱镜色散、黑洞多普勒亮弧、湿润触手双高光、爆心热浪双环等）；新增自研 24 路低延迟立体声音效引擎（支持全特效物理音效、按键左右声像、抽象连击变调，并内置左吉伊 / 中小八 / 右乌萨奇三区原声包与「萌音弹跳」漫画气泡特效）；新增客户端原生动态壁纸支持（内置吉伊卡哇三小只按键联动动态壁纸，无需 Wallpaper Engine 即可一键开启，支持本地 MP4 / WebM / GIF / HTML 壁纸且与按键实时联动 Q 弹蹦跳）。1.2.0 新增的奇异博士风格「悬戒传送门」与键位三层校准、视频上屏、托盘运行及应用内一键更新全部完整保留。
 
 [下载 Windows x64 版](https://github.com/dotohua009/Hahhub-lively/releases/latest/download/hahhub-windows-x64.zip) · [中文使用说明](hahhub/README.md) · [KeyBloom「键下生花」旧版壁纸、下载与说明](KEYBLOOM.md)
 

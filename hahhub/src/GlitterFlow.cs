@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Threading.Tasks;
 
 // All keys tilt one half-filled tank in calibrated board space.
 internal sealed partial class GlitterFlow : SkillScene, IDisposable {
@@ -333,51 +334,64 @@ internal sealed partial class GlitterFlow : SkillScene, IDisposable {
             dst[j]=(src[j]*4+src[l]+src[r]+src[t]+src[b])*.125f;
         }
     }
-    void Shade(float fade){
+    public override bool SupportsDesktopDirect { get { return true; } }
+    unsafe void ShadeToArray(float fade){
         Blur(water,filtered);Blur(filtered,density);
         var table=optics.Value;int opacity=(int)(256*fade);
         PrepareWaves();
-        for(int y=0;y<H;y++)for(int x=0;x<W;x++){
-            int j=y*W+x;float d=density[j];
-            if(d<=0){colorsLow[j]=0;reflections[j]=0;continue;}
-            float west=x==0?d:density[j-1],north=y==0?d:density[j-W];
-            float east=x==W-1?d:density[j+1],south=y==H-1?d:density[j+W];
-            float slope=(east-west)*.63f+(south-north)*.77f;
-            float dye=water[j]>.015f?Unit(pigment[j]/water[j]):.55f;
-            colorsLow[j]=(uint)(Channel(d*255)<<24|Channel(127+205*slope)<<16|Channel(dye*255)<<8);
-            reflections[j]=d<.13f?0:SurfaceReflection(x,y,j,east-west,south-north,dye);
-        }
-        // Interpolate the small simulation texture once. GDI+ bilinear scaling a
-        // transparent board-size layer is expensive on the desktop compositor.
-        for(int j=0;j<N;j++){
-            uint c=colorsLow[j],next=colorsLow[j%W==W-1?j:j+1];int k=j*3;
-            if((c|next)==0){rows[k]=rows[k+1]=rows[k+2]=0;reflectedRows[k]=reflectedRows[k+1]=reflectedRows[k+2]=0;continue;}
-            rows[k]=c;rows[k+1]=Blend(c,next,85);rows[k+2]=Blend(c,next,171);
-            uint light=reflections[j],other=reflections[j%W==W-1?j:j+1];
-            reflectedRows[k]=light;reflectedRows[k+1]=Blend(light,other,85);reflectedRows[k+2]=Blend(light,other,171);
-        }
-        int width=W*3;
-        for(int y=0;y<H;y++)for(int x=0;x<width;x++){
-            int k=y*width+x,dst=y*3*width+x;uint c=rows[k],next=rows[y==H-1?k:k+width];
-            if((c|next)<0x34000000){pixels[dst]=pixels[dst+width]=pixels[dst+2*width]=0;continue;}
-            uint light=reflectedRows[k],other=reflectedRows[y==H-1?k:k+width];
-            pixels[dst]=LightPixel(c,light,table,opacity);
-            // The bulk has no sharp meniscus. Interpolate two shaded samples there.
-            if((c>>24)>180&&(next>>24)>180){
-                uint top=(uint)pixels[dst],bottom=(uint)LightPixel(next,other,table,opacity);
-                pixels[dst+width]=(int)Blend(top,bottom,85);pixels[dst+width*2]=(int)Blend(top,bottom,171);continue;
+        Parallel.For(0,H,y=>{
+            int rowStart=y*W;
+            for(int x=0;x<W;x++){
+                int j=rowStart+x;float d=density[j];
+                if(d<=0){colorsLow[j]=0;reflections[j]=0;continue;}
+                float west=x==0?d:density[j-1],north=y==0?d:density[j-W];
+                float east=x==W-1?d:density[j+1],south=y==H-1?d:density[j+W];
+                float slope=(east-west)*.63f+(south-north)*.77f;
+                float dye=water[j]>.015f?Unit(pigment[j]/water[j]):.55f;
+                colorsLow[j]=(uint)(Channel(d*255)<<24|Channel(127+205*slope)<<16|Channel(dye*255)<<8);
+                reflections[j]=d<.13f?0:SurfaceReflection(x,y,j,east-west,south-north,dye);
             }
-            pixels[dst+width]=LightPixel(Blend(c,next,85),Blend(light,other,85),table,opacity);
-            pixels[dst+width*2]=LightPixel(Blend(c,next,171),Blend(light,other,171),table,opacity);
+        });
+        Parallel.For(0,H,y=>{
+            int baseJ=y*W;
+            for(int x=0;x<W;x++){
+                int j=baseJ+x,nextJ=x==W-1?j:j+1;
+                uint c=colorsLow[j],next=colorsLow[nextJ];int k=j*3;
+                if((c|next)==0){rows[k]=rows[k+1]=rows[k+2]=0;reflectedRows[k]=reflectedRows[k+1]=reflectedRows[k+2]=0;continue;}
+                rows[k]=c;rows[k+1]=Blend(c,next,85);rows[k+2]=Blend(c,next,171);
+                uint light=reflections[j],other=reflections[nextJ];
+                reflectedRows[k]=light;reflectedRows[k+1]=Blend(light,other,85);reflectedRows[k+2]=Blend(light,other,171);
+            }
+        });
+        int width=W*3;
+        fixed(int* dstPtr=pixels){
+            IntPtr dstScan=(IntPtr)dstPtr;
+            Parallel.For(0,H,y=>{
+                int* dstBase=(int*)dstScan;
+                int rowK=y*width,nextRowK=y==H-1?rowK:rowK+width;
+                int* row0=dstBase+(y*3)*width,row1=row0+width,row2=row1+width;
+                for(int x=0;x<width;x++){
+                    uint c=rows[rowK+x],next=rows[nextRowK+x];
+                    if((c|next)<0x34000000){row0[x]=row1[x]=row2[x]=0;continue;}
+                    uint light=reflectedRows[rowK+x],other=reflectedRows[nextRowK+x];
+                    int p0=LightPixel(c,light,table,opacity);
+                    row0[x]=p0;
+                    if((c>>24)>180&&(next>>24)>180){
+                        uint top=(uint)p0,bottom=(uint)LightPixel(next,other,table,opacity);
+                        row1[x]=(int)Blend(top,bottom,85);row2[x]=(int)Blend(top,bottom,171);continue;
+                    }
+                    row1[x]=LightPixel(Blend(c,next,85),Blend(light,other,85),table,opacity);
+                    row2[x]=LightPixel(Blend(c,next,171),Blend(light,other,171),table,opacity);
+                }
+            });
         }
+    }
+    unsafe void Shade(float fade){
+        ShadeToArray(fade);
         var bits=liquid.LockBits(new Rectangle(0,0,W*3,H*3),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb);
         try{System.Runtime.InteropServices.Marshal.Copy(pixels,0,bits.Scan0,pixels.Length);}finally{liquid.UnlockBits(bits);}
     }
-    protected override void Paint(Graphics g,int w,int h,Bitmap image,Rectangle sample){
-        float fade=released>=0?1-Smooth((now-released-2600)/600):1;
-        ReadEnvironment(w,h,image,sample);
-        Shade(fade);var state=g.Save();g.SetClip(tank,CombineMode.Intersect);g.SmoothingMode=SmoothingMode.None;g.PixelOffsetMode=PixelOffsetMode.Half;g.InterpolationMode=InterpolationMode.NearestNeighbor;
-        g.DrawImage(liquid,tank,new RectangleF(0,0,W*3,H*3),GraphicsUnit.Pixel);
+    void StampFlakes(float fade){
         BeginLayer(ref layer,.68f);var chips=foils.Value;var silts=mica.Value;
         int count=Budget.Count(MaxFlakes);
         for(int i=0;i<count;i++){
@@ -406,6 +420,52 @@ internal sealed partial class GlitterFlow : SkillScene, IDisposable {
                 }
             }
         }
+    }
+    int[] tankColMap;
+    public override unsafe void DrawDesktop(Surface.Dib dib,int w,int h,Bitmap image,Rectangle sample){
+        if(!Active)return;
+        if(w!=1920||h!=720||RenderWorld.X!=0||RenderWorld.Y!=0||RenderWorld.Width!=1920||RenderWorld.Height!=720){base.DrawDesktop(dib,w,h,image,sample);return;}
+        float fade=released>=0?1-Smooth((now-released-2600)/600):1;
+        ReadEnvironment(w,h,image,sample);
+        ShadeToArray(fade);
+        int x0=Math.Max(0,(int)Math.Floor(tank.Left)),y0=Math.Max(0,(int)Math.Floor(tank.Top));
+        int x1=Math.Min(w,(int)Math.Ceiling(tank.Right)),y1=Math.Min(h,(int)Math.Ceiling(tank.Bottom));
+        int srcW=W*3,srcH=H*3;
+        if(x0<x1&&y0<y1){
+            int rw=x1-x0;
+            if(tankColMap==null||tankColMap.Length<w)tankColMap=new int[w];
+            float invTW=srcW/Math.Max(1f,tank.Width),invTH=srcH/Math.Max(1f,tank.Height);
+            for(int x=x0;x<x1;x++){
+                int sx=(int)((x+.5f-tank.Left)*invTW);
+                if(sx<0)sx=0;else if(sx>=srcW)sx=srcW-1;
+                tankColMap[x]=sx;
+            }
+            IntPtr dstPtr=dib.pixels;
+            fixed(int* srcPtr=pixels)
+            fixed(int* mapPtr=tankColMap){
+                IntPtr sBase=(IntPtr)srcPtr,mBase=(IntPtr)mapPtr;
+                int rowsH=y1-y0,bands=Math.Min(6,Environment.ProcessorCount);
+                Parallel.For(0,bands,band=>{
+                    int yb0=y0+rowsH*band/bands,yb1=y0+rowsH*(band+1)/bands;
+                    uint* sp=(uint*)sBase,dp=(uint*)dstPtr;int* mp=(int*)mBase;
+                    for(int y=yb0;y<yb1;y++){
+                        int sy=(int)((y+.5f-tank.Top)*invTH);
+                        if(sy<0)sy=0;else if(sy>=srcH)sy=srcH-1;
+                        uint* sRow=sp+sy*srcW,dRow=dp+y*w;
+                        for(int x=x0;x<x1;x++)dRow[x]=sRow[mp[x]];
+                    }
+                });
+            }
+        }
+        StampFlakes(fade);
+        layer.BlitOverTo((uint*)dib.pixels,w,h);
+    }
+    protected override void Paint(Graphics g,int w,int h,Bitmap image,Rectangle sample){
+        float fade=released>=0?1-Smooth((now-released-2600)/600):1;
+        ReadEnvironment(w,h,image,sample);
+        Shade(fade);var state=g.Save();g.SetClip(tank,CombineMode.Intersect);g.SmoothingMode=SmoothingMode.None;g.PixelOffsetMode=PixelOffsetMode.Half;g.InterpolationMode=InterpolationMode.NearestNeighbor;
+        g.DrawImage(liquid,tank,new RectangleF(0,0,W*3,H*3),GraphicsUnit.Pixel);
+        StampFlakes(fade);
         layer.Present(g);g.Restore(state);
     }
     public void Dispose(){Clear();if(layer!=null)layer.Dispose();if(liquid!=null)liquid.Dispose();}

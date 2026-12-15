@@ -1221,8 +1221,10 @@ internal sealed class SlingPortal : SkillScene, IDisposable {
             layer.StrokeAdd(tail, head, rgb, Math.Min(1f, alpha * 1.15f), s.width);
 
             if (s.isCore && u < .45f) {
-                float glow = (5.5f + s.width * 2.2f) * (1f - u);
-                layer.StampAdd(hotSprite, s.x, s.y, glow, glow, 0f, (int)(170 * alpha));
+                float glow = (6.0f + s.width * 2.4f) * (1f - u);
+                layer.StampAdd(hotSprite, s.x, s.y, glow, glow, 0f, (int)(185 * alpha));
+            } else if (u < .22f && alpha > .55f) {
+                layer.StrokeAdd(head, head, 0xffffff, alpha * .92f, s.width * .85f);
             }
         }
 

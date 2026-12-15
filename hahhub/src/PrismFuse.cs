@@ -28,7 +28,7 @@ internal sealed class Prism : SkillScene,IDisposable {
         return new RectangleF(a.X+(b.X-a.X)*f,a.Y+(b.Y-a.Y)*f,a.Width+(b.Width-a.Width)*f,a.Height+(b.Height-a.Height)*f);
     }
     struct Plane { public float angle,offset,grain;public int band,tint; }
-    struct Lighting { public int r,g,b,mix,alpha,dx,dy,shine; }
+    struct Lighting { public int r,g,b,mix,alpha,dx,dy,dispX,dispY,shine; }
     sealed class CutMap {
         public int seed;public RectangleF cap,shell,stem;public ParticleSprite pixels;
         public short[] facets;public byte[] edges;public readonly List<Plane> planes=new List<Plane>();
@@ -89,30 +89,47 @@ internal sealed class Prism : SkillScene,IDisposable {
         for(int i=1;i<map.planes.Count;i++){
             var plane=map.planes[i];
             float glint=Unit(Cos(plane.angle*2+angle+plane.band*.73f));glint*=glint;glint*=glint;glint*=glint;
-            int shade=Mix(plane.tint,0xffffff,glint*.84f);
-            map.lights[i]=new Lighting{r=shade>>16,g=(shade>>8)&255,b=shade&255,mix=(int)(65+42*plane.grain+65*glint),
+            int shade=Mix(plane.tint,0xffffff,glint*.88f);
+            float ca=Cos(plane.angle),sa=Sin(plane.angle);
+            float disp=Math.Max(1.1f,Math.Abs(plane.offset)*.24f);
+            map.lights[i]=new Lighting{r=shade>>16,g=(shade>>8)&255,b=shade&255,mix=(int)(64+42*plane.grain+72*glint),
                 alpha=(int)(255*fade*Smooth((age+39-(5-plane.band)*21)/172)),
-                dx=(int)(Cos(plane.angle)*plane.offset*sx),dy=(int)(Sin(plane.angle)*plane.offset*sy),shine=(int)(21+89*glint)};
+                dx=(int)(ca*plane.offset*sx),dy=(int)(sa*plane.offset*sy),
+                dispX=(int)Math.Round(ca*disp*sx),dispY=(int)Math.Round(sa*disp*sy),
+                shine=(int)(24+98*glint)};
         }
         for(int y=0;y<image.h;y++){
             int row=y*image.w,py=(int)((cap.Y+(y+.5f)*cap.Height/image.h)*sy)-sample.Top;
             float first=(cap.X+.5f*cap.Width/image.w)*sx-sample.Left,step=cap.Width/image.w*sx;
             for(int x=0;x<image.w;x++,first+=step){
                 int i=row+x,id=map.facets[i];if(id==0){image.data[i]=0;continue;}
-                var f=map.lights[id];uint pixel=0xff324352;
+                var f=map.lights[id];int sr=0x32,sg=0x43,sb=0x52;
                 if(source!=null){
-                    int yy=Math.Max(0,Math.Min(sample.Height-1,py+f.dy)),xx=Math.Max(0,Math.Min(sample.Width-1,(int)first+f.dx));
-                    pixel=((uint*)((byte*)source.Scan0+yy*source.Stride))[xx];
+                    int maxX=sample.Width-1,maxY=sample.Height-1;
+                    int gx=Math.Max(0,Math.Min(maxX,(int)first+f.dx));
+                    int gy=Math.Max(0,Math.Min(maxY,py+f.dy));
+                    uint pg=((uint*)((byte*)source.Scan0+gy*source.Stride))[gx];
+                    int rx=Math.Max(0,Math.Min(maxX,gx+f.dispX)),ry=Math.Max(0,Math.Min(maxY,gy+f.dispY));
+                    int bx=Math.Max(0,Math.Min(maxX,gx-f.dispX)),by=Math.Max(0,Math.Min(maxY,gy-f.dispY));
+                    uint pr=((uint*)((byte*)source.Scan0+ry*source.Stride))[rx];
+                    uint pb=((uint*)((byte*)source.Scan0+by*source.Stride))[bx];
+                    sr=(int)((pr>>16)&255);sg=(int)((pg>>8)&255);sb=(int)(pb&255);
                 }
                 int rest=256-f.mix,edge=map.edges[i]*f.shine;
-                int r=Math.Min(255,(((int)(pixel>>16)&255)*rest+f.r*f.mix>>8)+edge);
-                int g=Math.Min(255,(((int)(pixel>>8)&255)*rest+f.g*f.mix>>8)+edge);
-                int b=Math.Min(255,(((int)pixel&255)*rest+f.b*f.mix>>8)+edge);
+                int r=Math.Min(255,((sr*rest+f.r*f.mix)>>8)+edge);
+                int g=Math.Min(255,((sg*rest+f.g*f.mix)>>8)+edge);
+                int b=Math.Min(255,((sb*rest+f.b*f.mix)>>8)+edge);
                 image.data[i]=(uint)((f.alpha<<24)|((r*f.alpha/255)<<16)|((g*f.alpha/255)<<8)|(b*f.alpha/255));
             }
         }
     }
-    protected override void Paint(Graphics g,int w,int h,Bitmap image,Rectangle sample){
+    public override bool SupportsDesktopDirect { get { return true; } }
+    public override unsafe void DrawDesktop(Surface.Dib dib,int w,int h,Bitmap image,Rectangle sample){
+        if(!Active)return;
+        if(w!=1920||h!=720||RenderWorld.X!=0||RenderWorld.Y!=0||RenderWorld.Width!=1920||RenderWorld.Height!=720){base.DrawDesktop(dib,w,h,image,sample);return;}
+        RenderLayer(w,h,image,sample);layer.BlitTo((uint*)dib.pixels,w,h);
+    }
+    void RenderLayer(int w,int h,Bitmap image,Rectangle sample){
         BeginLayer(ref layer,.84f);
         // The capture buffer may be larger than its current valid region. Ignore its padding.
         int sw=image==null?0:Math.Min(sample.Width,image.Width),sh=image==null?0:Math.Min(sample.Height,image.Height);
@@ -127,17 +144,21 @@ internal sealed class Prism : SkillScene,IDisposable {
                     cuts[p.key]=map=Grind(p);
                 Shade(p,map,w,h,src,sample);
                 var c=Center(map.cap);layer.Stamp(map.pixels,c.X,c.Y,map.cap.Width,map.cap.Height);
-                for(int j=0;j<6;j++){
+                for(int j=0;j<8;j++){
                     float beam=Unit(Cos((now-p.birth)*.0027+Noise(p.seed,j+221)*14));beam*=beam;beam*=beam;beam*=beam;
-                    float shine=beam*Fade(p)*Smooth((now-p.birth)/240);if(shine<.32f)continue;
+                    float shine=beam*Fade(p)*Smooth((now-p.birth)/240);if(shine<.26f)continue;
                     var rail=j%2==0?map.shell:map.stem;var q=new PointF(j%3==0?rail.Left:rail.Right,rail.Top+rail.Height*Noise(p.seed+98,j));
                     if(!map.cap.Contains(q))continue;
-                    float radius=(3+6*Noise(p.seed,j+27))*shine;
-                    layer.Stroke(At(q,-radius,-radius*.28f),At(q,radius,radius*.28f),0xffffff,shine,1.2f);
-                    layer.Stroke(At(q,radius*.16f,-radius*.61f),At(q,-radius*.16f,radius*.61f),0xcdf4ff,shine,1);
+                    float radius=(3.5f+7.2f*Noise(p.seed,j+27))*shine;
+                    layer.Stroke(At(q,-radius,-radius*.28f),At(q,radius,radius*.28f),0xffffff,shine,1.25f);
+                    layer.Stroke(At(q,radius*.16f,-radius*.65f),At(q,-radius*.16f,radius*.65f),j%2==0?0xcdf4ff:0xffe0f2,shine,1.05f);
+                    layer.Stroke(At(q,-radius*.42f,radius*.42f),At(q,radius*.42f,-radius*.42f),0xfff4c4,shine*.62f,.85f);
                 }
             }
         }finally{if(src!=null)image.UnlockBits(src);}
+    }
+    protected override void Paint(Graphics g,int w,int h,Bitmap image,Rectangle sample){
+        RenderLayer(w,h,image,sample);
         layer.Present(g);
     }
 }
@@ -148,6 +169,7 @@ internal sealed class VoxelFuse : SkillScene,IDisposable {
     const int ParticleLimit=1500;
     public const int DefaultFuseMs=1200, MinFuseMs=150, MaxFuseMs=5000;
     public int fuseMs=DefaultFuseMs;
+    public Action<LayoutKey> OnBurst;
     sealed class Charge {public LayoutKey key;public PointF pos;public double armed,fire;public int seed;public float unit;}
     sealed class Wave {public PointF pos;public double born;public float range;public int seed;}
     enum Material { Ember,Chip,Flame,Smoke }
@@ -170,7 +192,7 @@ internal sealed class VoxelFuse : SkillScene,IDisposable {
     public override void Release(LayoutKey key){}
     public override void Clear(){charges.Clear();waves.Clear();particles.Clear();previous=-1;BurstCount=0;ChainHits=0;}
     void Burst(Charge c){
-        BurstCount++;int seed=c.seed;float radius=c.unit*(3.4f+1.1f*Noise(seed,3));
+        BurstCount++;if(OnBurst!=null)OnBurst(c.key);int seed=c.seed;float radius=c.unit*(3.4f+1.1f*Noise(seed,3));
         if(waves.Count>=Budget.Keys)waves.RemoveAt(0);
         waves.Add(new Wave{pos=c.pos,born=now,range=radius,seed=seed});
         foreach(var other in charges){
@@ -241,12 +263,17 @@ internal sealed class VoxelFuse : SkillScene,IDisposable {
     void Block(Charge c){
         var cap=c.key.cap;float width=cap.Width*1.12f,height=cap.Height*1.07f;
         layer.Stamp(blocks.Value[c.seed%8],c.pos.X,c.pos.Y,width,height);
-        bool flash=c.fire-now<430 && (int)((c.fire-now)/57)%2==0;
+        double remain=c.fire-now;
+        bool flash=remain<430 && (int)(remain/57)%2==0;
         var wick=At(c.pos,width*.182f,-height*.280f);
-        for(int j=0;j<(flash?21:11);j++){
-            float a=j*2.4f+(float)now*.007f,d=2+(float)((now*.054+j*3)%16);
+        if(remain<450){
+            float heat=Unit((float)(1-remain/450))*(flash?1f:.48f);
+            layer.Stamp(flashGlow.Value,wick.X,wick.Y,width*(.62f+.42f*heat),height*(.62f+.42f*heat),0,(int)(heat*145));
+        }
+        for(int j=0;j<(flash?24:13);j++){
+            float a=j*2.4f+(float)now*.0075f,d=2+(float)((now*.058+j*3)%18);
             var q=At(wick,Cos(a)*d,Sin(a)*d);
-            layer.Stroke(At(q,-Cos(a)*2.9f,-Sin(a)*2.9f),q,flash?0xfff3ba:0xffb04d,1-d/32,1.8f);
+            layer.Stroke(At(q,-Cos(a)*3.2f,-Sin(a)*3.2f),q,flash?0xfff6c8:0xffb04d,1-d/32,1.9f);
         }
     }
     static readonly Lazy<ParticleSprite[]> chips=new Lazy<ParticleSprite[]>(()=>{
@@ -280,7 +307,8 @@ internal sealed class VoxelFuse : SkillScene,IDisposable {
             bool horizontal=Math.Abs(dy)>Math.Abs(dx);
             float ex=horizontal?edge.Left:(dx>0?edge.Left:edge.Right),ey=horizontal?(dy>0?edge.Top:edge.Bottom):edge.Top;
             var a=new PointF(ex,ey);var b=At(a,horizontal?edge.Width:0,horizontal?0:edge.Height);
-            Line(g,0xff9a58,glow,2.6f,a,b);
+            Line(g,0xff8e47,glow,3.2f,a,b);
+            Line(g,0xfff3cb,glow*.75f,1.2f,a,b);
         }
     }
     protected override void Paint(Graphics g,int w,int h,Bitmap image,Rectangle sample){
@@ -291,15 +319,24 @@ internal sealed class VoxelFuse : SkillScene,IDisposable {
             if(r>2 && t<1)ShockKeys(g,v,r);
             if(t<.54f){
                 float burst=(.56f+.44f*Smooth((now-v.born)/35))*(1-Smooth(t/.54f));
-                layer.Stamp(flashGlow.Value,v.pos.X,v.pos.Y,v.range*1.48f,v.range*1.12f,0,(int)(burst*232));
+                layer.Stamp(flashGlow.Value,v.pos.X,v.pos.Y,v.range*1.52f,v.range*1.18f,0,(int)(burst*238));
+                if(t<.22f){
+                    float core=(1-t/.22f);
+                    layer.Stamp(flashGlow.Value,v.pos.X,v.pos.Y,v.range*.68f,v.range*.62f,0,(int)(core*core*245));
+                }
             }
             if(r>2 && t<1){
                 int segments=9+v.seed%7;
                 for(int j=0;j<segments;j++){
                     float edge=r*(.84f+.23f*Noise(v.seed+73,j));
-                    float alpha=(1-t)*(1-t)*(.12f+.48f*Noise(v.seed+2,j));
-                    using(var pen=new Pen(Ink(0xffdfb3,alpha),.9f+2.2f*(1-t)))
-                        g.DrawArc(pen,v.pos.X-edge,v.pos.Y-edge,edge*2,edge*2,j*360f/segments+v.seed%23,4+14*Noise(v.seed,j));
+                    float alpha=(1-t)*(1-t)*(.15f+.52f*Noise(v.seed+2,j));
+                    using(var pen=new Pen(Ink(0xffdfb3,alpha),1.0f+2.4f*(1-t)))
+                        g.DrawArc(pen,v.pos.X-edge,v.pos.Y-edge,edge*2,edge*2,j*360f/segments+v.seed%23,5+16*Noise(v.seed,j));
+                }
+                if(t<.75f){
+                    float inner=r*.72f,ia=(1-t/.75f)*(1-t/.75f)*.42f;
+                    using(var ring=new Pen(Ink(0xfff5d6,ia),1.6f*(1-t)))
+                        g.DrawEllipse(ring,v.pos.X-inner,v.pos.Y-inner,inner*2,inner*2);
                 }
             }
         }

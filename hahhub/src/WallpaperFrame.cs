@@ -33,8 +33,13 @@ internal sealed class WallpaperFrame : IDisposable
 
     Bitmap buffer;Surface.Dib capture;
     VideoFrames videoFrames;
+    DesktopFrames desktopFrames;
     [DllImport("gdi32.dll")] static extern bool GdiFlush();
-    IntPtr excluded,lastPlayer;bool composite;
+    IntPtr excluded,lastPlayer,cachedPlayer,cachedAnchor;bool composite;
+    Rectangle cachedScreen,cachedClient,exposedRect;
+    readonly Stopwatch cacheClock=Stopwatch.StartNew();
+    double playerCheckMs=-1e9,anchorCheckMs=-1e9,exposedCheckMs=-1e9;
+    bool cachedExposed;
     static bool Exposed(Rectangle region,IntPtr overlay,IntPtr anchor){
         if(anchor==IntPtr.Zero)return false;
         bool reached=false;
@@ -47,6 +52,28 @@ internal sealed class WallpaperFrame : IDisposable
             int cloaked;return DwmGetWindowAttribute(window,14,out cloaked,4)==0&&cloaked!=0;
         },IntPtr.Zero);
         return reached;
+    }
+    bool IsExposedCached(Rectangle visible,IntPtr overlay,IntPtr anchor){
+        double now=cacheClock.Elapsed.TotalMilliseconds;
+        if(now-exposedCheckMs<65.0&&now>=exposedCheckMs&&exposedRect.Contains(visible))return cachedExposed;
+        bool ok=Exposed(visible,overlay,anchor);
+        exposedCheckMs=now;exposedRect=visible;cachedExposed=ok;
+        return ok;
+    }
+    IntPtr ResolvePlayer(Rectangle screen,out Rectangle client){
+        double now=cacheClock.Elapsed.TotalMilliseconds;
+        if(cachedPlayer!=IntPtr.Zero&&cachedScreen==screen&&now-playerCheckMs<450.0&&now>=playerCheckMs&&IsWindowVisible(cachedPlayer)){
+            client=cachedClient;return cachedPlayer;
+        }
+        var p=FindPlayer(screen);
+        cachedPlayer=p;cachedScreen=screen;playerCheckMs=now;
+        cachedClient=p!=IntPtr.Zero?Client(p):Rectangle.Empty;
+        client=cachedClient;return p;
+    }
+    IntPtr ResolveAnchor(){
+        double now=cacheClock.Elapsed.TotalMilliseconds;
+        if(cachedAnchor!=IntPtr.Zero&&now-anchorCheckMs<500.0&&now>=anchorCheckMs&&IsWindowVisible(cachedAnchor))return cachedAnchor;
+        cachedAnchor=Surface.DesktopAnchor();anchorCheckMs=now;return cachedAnchor;
     }
     static Rectangle Client(IntPtr window){
         Rect rect;var origin=Point.Empty;
@@ -78,8 +105,11 @@ internal sealed class WallpaperFrame : IDisposable
     public Bitmap Read(Rectangle screen,Rectangle region,IntPtr overlay){return Read(screen,region,overlay,IntPtr.Zero);}
     public Bitmap Read(Rectangle screen,Rectangle region,IntPtr overlay,IntPtr video){
         if(region.IsEmpty)return null;
-        var player=video!=IntPtr.Zero?video:FindPlayer(screen);if(player==IntPtr.Zero)return null;
-        var client=Client(player);if(!client.Contains(screen))return null;
+        Rectangle client;
+        IntPtr player;
+        if(video!=IntPtr.Zero){player=video;client=Client(player);}
+        else player=ResolvePlayer(screen,out client);
+        if(player==IntPtr.Zero||!client.Contains(screen))return null;
         if(buffer==null||buffer.Width<region.Width||buffer.Height<region.Height){
             int w=(region.Width+63)/64*64,h=(region.Height+63)/64*64;
             if(capture!=null){w=Math.Max(w,buffer.Width);h=Math.Max(h,buffer.Height);capture.Dispose();capture=null;buffer=null;}
@@ -100,13 +130,59 @@ internal sealed class WallpaperFrame : IDisposable
         var position=new Point(screen.X+region.X,screen.Y+region.Y);
         if(!composite&&Copy(player,new Point(position.X-client.X,position.Y-client.Y),region.Size)&&HasColor(region.Size))return buffer;
         if(overlay==IntPtr.Zero)return null;
-        var anchor=Surface.DesktopAnchor();
-        var visible=new Rectangle(position,region.Size);if(!Exposed(visible,overlay,anchor))return null;
+        var anchor=ResolveAnchor();
+        var visible=new Rectangle(position,region.Size);if(!IsExposedCached(visible,overlay,anchor))return null;
         if(excluded!=overlay){
             if(!SetWindowDisplayAffinity(overlay,0x11))return null;
             excluded=overlay;DwmFlush();
         }
-        return Copy(IntPtr.Zero,position,region.Size)&&Exposed(visible,overlay,anchor)?buffer:null;
+        if(desktopFrames==null||desktopFrames.Screen!=screen){
+            if(desktopFrames!=null)desktopFrames.Dispose();
+            desktopFrames=new DesktopFrames(screen);
+        }
+        return desktopFrames.CopyLatest(capture.dc,region)?buffer:null;
+    }
+    sealed class DesktopFrames : IDisposable {
+        public readonly Rectangle Screen;
+        readonly object gate=new object();
+        readonly Stopwatch age=new Stopwatch();
+        Surface.Dib front,back;
+        bool pending,ready,closed;
+        public DesktopFrames(Rectangle screen){
+            Screen=screen;
+            front=new Surface.Dib(screen.Size,PixelFormat.Format32bppRgb);
+            try{back=new Surface.Dib(screen.Size,PixelFormat.Format32bppRgb);}catch{front.Dispose();throw;}
+        }
+        bool CaptureSync(Surface.Dib target){
+            var dc=GetDC(IntPtr.Zero);if(dc==IntPtr.Zero)return false;
+            try{return BitBlt(target.dc,0,0,Screen.Width,Screen.Height,dc,Screen.X,Screen.Y,0x00cc0020)&&GdiFlush();}
+            finally{ReleaseDC(IntPtr.Zero,dc);}
+        }
+        public bool CopyLatest(IntPtr dest,Rectangle region){
+            lock(gate){
+                if(!ready){
+                    if(!CaptureSync(front))return false;
+                    ready=true;age.Restart();
+                }else if(!pending&&age.Elapsed.TotalMilliseconds>=22.0){
+                    pending=true;age.Restart();ThreadPool.QueueUserWorkItem(CaptureAsync);
+                }
+                return BitBlt(dest,0,0,region.Width,region.Height,front.dc,region.X,region.Y,0x00cc0020)&&GdiFlush();
+            }
+        }
+        void CaptureAsync(object unused){
+            bool ok=CaptureSync(back);
+            lock(gate){
+                pending=false;
+                if(closed){back.Dispose();return;}
+                if(ok){var prev=front;front=back;back=prev;ready=true;}
+            }
+        }
+        public void Dispose(){
+            lock(gate){
+                closed=true;front.Dispose();
+                if(!pending)back.Dispose();
+            }
+        }
     }
     sealed class VideoFrames : IDisposable {
         public readonly Size Size;
@@ -162,8 +238,9 @@ internal sealed class WallpaperFrame : IDisposable
     }
     public void Dispose(){
         if(videoFrames!=null){videoFrames.Dispose();videoFrames=null;}
+        if(desktopFrames!=null){desktopFrames.Dispose();desktopFrames=null;}
         if(capture!=null){capture.Dispose();capture=null;buffer=null;}
         if(excluded!=IntPtr.Zero){SetWindowDisplayAffinity(excluded,0);excluded=IntPtr.Zero;}
-        lastPlayer=IntPtr.Zero;
+        lastPlayer=cachedPlayer=cachedAnchor=IntPtr.Zero;
     }
 }
