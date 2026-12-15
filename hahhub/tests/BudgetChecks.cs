@@ -157,8 +157,8 @@ internal static class BudgetChecks {
         budget.SetRate(16);Check(budget.Spiders==96,"eco ceiling");
         var t=new Func<double>(()=>now);var data=layout.data;
         var effects=new IKeyEffect[]{new Glass(t),new BlackHole(data.pitch,t),new InkSplash(data,t,new Random(42)),new GlitterFlow(data,t),
-            new Prism(data,t),new FrostLance(data,t),new WeatherScene(data,false,t),new WeatherScene(data,true,t),new Tendrils(data,t),new SilkColony(data,t),new MemePop(data,t),new VoxelFuse(data,t),new SlingPortal(data,t)};
-        var names=new[]{"fracture","black-hole","ink","glitter","prism","ice","fog","snow","tendrils","silk","memepop","fuse","portal"};
+            new Prism(data,t),new FrostLance(data,t),new WeatherScene(data,false,t),new WeatherScene(data,true,t),new Tendrils(data,t),new SilkColony(data,t),new MemePop(data,t),new VoxelFuse(data,t),new SlingPortal(data,t),new DoomSurge(data,t)};
+        var names=new[]{"fracture","black-hole","ink","glitter","prism","ice","fog","snow","tendrils","silk","memepop","fuse","portal","doomsurge"};
         var records=new List<object>();
         for(int i=0;i<effects.Length;i++)try{if(only==null||names[i]==only)records.Add(Stress(names[i],effects[i],layout));}
         finally{effects[i].Clear();var disposable=effects[i] as IDisposable;if(disposable!=null)disposable.Dispose();}

@@ -38,6 +38,7 @@ internal sealed partial class Studio
     List<WallpaperEntry> wallpapers=new List<WallpaperEntry>();
     WallpaperEntry selectedWallpaper;
     string selectedWallpaperMode="stage";
+    string runningWallpaperId;
     bool updatingSupport,updatingStartup,hostActive;
     WindowState restoreState=WindowState.Normal;
     bool exiting,checking,installing;
@@ -64,7 +65,7 @@ internal sealed partial class Studio
         Get<ImageView>("Tile").Source=ImageFile(Path.Combine(Project.Pack(),"thumbnail.jpg"));
         Get<ImageView>("HoleImage").Source=ImageFile(Path.Combine(Project.Base,"effects",BlackHole.Id,"thumbnail.jpg"));
         Get<ImageView>("InkImage").Source=ImageFile(Path.Combine(Project.Base,"effects",InkSplash.Id,"thumbnail.jpg"));
-        foreach(var item in new[]{new[]{"FrostImage","frost"},new[]{"TendrilImage","tendrils"},new[]{"SilkImage","silk"},new[]{"MemePopImage","memepop"},new[]{"FuseImage","fuse"},new[]{"PortalImage","portal"},new[]{"PrismImage","prism"},new[]{"FogImage","fog"},new[]{"SnowImage","snow"},new[]{"GlitterImage","glitter"}}){
+        foreach(var item in new[]{new[]{"FrostImage","frost"},new[]{"TendrilImage","tendrils"},new[]{"SilkImage","silk"},new[]{"MemePopImage","memepop"},new[]{"FuseImage","fuse"},new[]{"PortalImage","portal"},new[]{"DoomSurgeImage","doomsurge"},new[]{"PrismImage","prism"},new[]{"FogImage","fog"},new[]{"SnowImage","snow"},new[]{"GlitterImage","glitter"}}){
             string thumb=Path.Combine(Project.Base,"effects","hahhub-materials","thumbnails",item[1]+".jpg");
             if(File.Exists(thumb))Get<ImageView>(item[0]).Source=ImageFile(thumb);
         }
@@ -308,7 +309,7 @@ internal sealed partial class Studio
             StartVideoLink(link);
         }catch(Exception e){feedback.Text=e.Message;}
     }
-    async void StartVideoLink(VideoLink link){
+    async void StartVideoLink(VideoLink link,string wallpaperId=null){
         var feedback=Get<TextBlock>("VideoStatus");
         try{
             string id=videoTargetId??Project.ReadChoice().Id;
@@ -320,27 +321,31 @@ internal sealed partial class Studio
             if(video!=null)video.Close();
             var pause=Get<Button>("PauseVideo");
             var session=new VideoWindow(target,s=>{feedback.Text=s;pause.IsEnabled=video!=null&&video.CanPause;pause.Content=video!=null&&video.Paused?UiText.T("Resume"):UiText.T("Pause");UpdateWallpaperButtons();}){
-                FillScreen=Get<CheckBox>("FillVideo").IsChecked==true,Muted=Get<CheckBox>("MuteVideo").IsChecked==true};video=session;
-            session.FormClosed+=delegate{if(video==session){video=null;Get<Button>("StopVideo").IsEnabled=false;pause.IsEnabled=false;pause.Content=UiText.T("Pause");feedback.Text=session.Result;UpdateWallpaperButtons();}};
+                FillScreen=Get<CheckBox>("FillVideo").IsChecked==true,Muted=Get<CheckBox>("MuteVideo").IsChecked==true};video=session;runningWallpaperId=wallpaperId;
+            session.FormClosed+=delegate{if(video==session){video=null;runningWallpaperId=null;Get<Button>("StopVideo").IsEnabled=false;pause.IsEnabled=false;pause.Content=UiText.T("Pause");feedback.Text=session.Result;UpdateWallpaperButtons();}};
             Get<Button>("StopVideo").IsEnabled=true;UpdateWallpaperButtons();
             feedback.Text=target.DisplayName+UiText.T(" · Loading video…");
             await session.Play(link);
-            if(session.IsDisposed&&video==session){video=null;Get<Button>("StopVideo").IsEnabled=false;feedback.Text=session.Result;UpdateWallpaperButtons();}
+            if(session.IsDisposed&&video==session){video=null;runningWallpaperId=null;Get<Button>("StopVideo").IsEnabled=false;feedback.Text=session.Result;UpdateWallpaperButtons();}
         }catch(Exception e){feedback.Text=e.Message;Note(e.Message);UpdateWallpaperButtons();}
+    }
+    void LaunchPresetWallpaper(string id){
+        if(video!=null&&video.IsWallpaperMode&&Same(runningWallpaperId,id)){video.Close();return;}
+        ReloadWallpapers();
+        var wp=wallpapers.FirstOrDefault(w=>Same(w.Id,id))??wallpapers.FirstOrDefault();
+        if(wp==null){Note(UiText.T("No built-in wallpaper found."));return;}
+        selectedWallpaper=wp;
+        if(wp.Modes!=null&&wp.Modes.Length>0)selectedWallpaperMode=wp.Modes[0].id;
+        UpdateWallpaperLabels();
+        StartSelectedWallpaper(true);
     }
     void InitWallpapers(){
         ReloadWallpapers();
         Get<Button>("StartBuiltInWp").Click+=delegate{StartSelectedWallpaper(true);};
         Get<Button>("StopBuiltInWp").Click+=delegate{if(video!=null)video.Close();};
         Get<Button>("BrowseLocalMedia").Click+=delegate{BrowseLocalWallpaper();};
-        Get<Button>("LaunchChiikawaWp").Click+=delegate{
-            if(video!=null&&video.IsWallpaperMode){video.Close();return;}
-            ReloadWallpapers();
-            var chi=wallpapers.FirstOrDefault(w=>string.Equals(w.Id,"chiikawa-trio",StringComparison.OrdinalIgnoreCase))??wallpapers.FirstOrDefault();
-            if(chi==null){Note(UiText.T("No built-in wallpaper found."));return;}
-            selectedWallpaper=chi;UpdateWallpaperLabels();
-            StartSelectedWallpaper(true);
-        };
+        Get<Button>("LaunchChiikawaWp").Click+=delegate{LaunchPresetWallpaper("chiikawa-trio");};
+        Get<Button>("LaunchDoomWp").Click+=delegate{LaunchPresetWallpaper("doomsday-doom");};
         var pickBtn=Get<Button>("WallpaperPickBtn");
         pickBtn.Click+=delegate{
             ReloadWallpapers();
@@ -408,8 +413,11 @@ internal sealed partial class Studio
     }
     void UpdateWallpaperButtons(){
         bool active=video!=null;
+        bool chiActive=video!=null&&video.IsWallpaperMode&&Same(runningWallpaperId,"chiikawa-trio");
+        bool doomActive=video!=null&&video.IsWallpaperMode&&Same(runningWallpaperId,"doomsday-doom");
         Get<Button>("StopBuiltInWp").IsEnabled=active;
-        Get<Button>("LaunchChiikawaWp").Content=UiText.T(video!=null&&video.IsWallpaperMode?"Stop wallpaper":"Launch Chiikawa Trio wallpaper");
+        Get<Button>("LaunchChiikawaWp").Content=UiText.T(chiActive?"Stop wallpaper":"Launch Chiikawa Trio wallpaper");
+        Get<Button>("LaunchDoomWp").Content=UiText.T(doomActive?"Stop wallpaper":"Launch Doomsday wallpaper");
     }
     void StartSelectedWallpaper(bool syncSound){
         if(selectedWallpaper==null){Note(UiText.T("No built-in wallpaper found."));return;}
@@ -424,7 +432,7 @@ internal sealed partial class Studio
             SaveSound(false);
         }
         var link=VideoLink.FromWallpaper(selectedWallpaper,selectedWallpaperMode);
-        StartVideoLink(link);
+        StartVideoLink(link,selectedWallpaper.Id);
     }
     void BrowseLocalWallpaper(){
         var dlg=new Microsoft.Win32.OpenFileDialog{
@@ -447,7 +455,7 @@ internal sealed partial class Studio
     }
     string EffectName{get{return SkillLibrary.Find(selectedId).title;}}
     bool BodyColor{get{return selectedId==Tendrils.Id||selectedId==SilkColony.Id;}}
-    int SelectedColor{get{return selectedId==Tendrils.Id?options.tendrilColor:selectedId==SilkColony.Id?options.spiderColor:selectedId==SlingPortal.Id?options.portalColor:effect==hole?hole.rimColor:glass.rimColor;}}
+    int SelectedColor{get{return selectedId==Tendrils.Id?options.tendrilColor:selectedId==SilkColony.Id?options.spiderColor:selectedId==SlingPortal.Id?options.portalColor:selectedId==DoomSurge.Id?options.doomColor:effect==hole?hole.rimColor:glass.rimColor;}}
     void UpdateSkillLabels(){
         var entry=SkillLibrary.Find(selectedId);Get<TextBlock>("EffectTitle").Text=UiText.T(entry.title);
         Get<TextBlock>("SkillHint").Text=entry.hint==""?"":UiText.T(entry.hint);
@@ -476,9 +484,10 @@ internal sealed partial class Studio
             ShowPortalControls();
             Get<StackPanel>("FusePanel").Visibility=selectedId==VoxelFuse.Id?Visibility.Visible:Visibility.Collapsed;
             Get<StackPanel>("InkPanel").Visibility=useInk?Visibility.Visible:Visibility.Collapsed;
-            Get<Grid>("RimRow").Visibility=effect==glass||useHole||BodyColor||selectedId==SlingPortal.Id?Visibility.Visible:Visibility.Collapsed;
+            Get<Grid>("RimRow").Visibility=effect==glass||useHole||BodyColor||selectedId==SlingPortal.Id||selectedId==DoomSurge.Id?Visibility.Visible:Visibility.Collapsed;
             Get<StackPanel>("SkillPanel").Visibility=entry.hint==""||selectedId==SlingPortal.Id?Visibility.Collapsed:Visibility.Visible;
             Get<StackPanel>("PopWallpaperRow").Visibility=selectedId==MemePop.Id?Visibility.Visible:Visibility.Collapsed;
+            Get<StackPanel>("DoomWallpaperRow").Visibility=selectedId==DoomSurge.Id?Visibility.Visible:Visibility.Collapsed;
             var toggle=Get<CheckBox>("Enhanced");toggle.Visibility=useInk||useHole?Visibility.Visible:Visibility.Collapsed;
             toggle.IsChecked=useHole?options.holeEnhanced:options.inkEnhanced;
             var spectrum=Get<CheckBox>("Spectrum");spectrum.Visibility=selectedId==Tendrils.Id?Visibility.Visible:Visibility.Collapsed;spectrum.IsChecked=options.rainbow;

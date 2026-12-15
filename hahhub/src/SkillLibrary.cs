@@ -16,12 +16,14 @@ internal sealed class SkillLibrary : IDisposable {
         new Entry(MemePop.Id,"Pop Chime","MemePopTile","Zoned Left / Center / Right comic bubbles & sound bursts designed to pair with dynamic character wallpapers."),
         new Entry(VoxelFuse.Id,"Voxel Fuse","FuseTile","Press nearby keys to plant charges and trigger a chain reaction."),
         new Entry(SlingPortal.Id,"Sling Portal","PortalTile","Tap to whip a ring of sparks. Hold to spin open a fiery portal with trailing embers."),
+        new Entry(DoomSurge.Id,"Doom Surge","DoomSurgeTile","Latverian emerald arcane runes & green lightning arcs. Rapid combo cracks Doom's mask into an Iron Man Arc-Reactor cyan & gold overload."),
         new Entry(Prism.Id,"Prism","PrismTile","Hold a key to refract the background through its cap and switch facets.")
     };
     public static Entry Find(string id){return Array.Find(Entries,e=>e.id==id);}
     internal readonly VoxelFuse Fuse;
     internal readonly SlingPortal Portal;
     internal readonly MemePop Pop;
+    internal readonly DoomSurge Doom;
     readonly Prism prism;
     readonly GlitterFlow glitter;
     readonly WeatherScene fog,snow;
@@ -31,7 +33,7 @@ internal sealed class SkillLibrary : IDisposable {
         this.glass=glass;this.hole=hole;this.ink=ink;var data=glass.data;
         fog=new WeatherScene(data,false);snow=new WeatherScene(data,true);
         glitter=new GlitterFlow(data);
-        Fuse=new VoxelFuse(data);Portal=new SlingPortal(data);Pop=new MemePop(data);prism=new Prism(data);
+        Fuse=new VoxelFuse(data);Portal=new SlingPortal(data);Pop=new MemePop(data);Doom=new DoomSurge(data);prism=new Prism(data);
         frost=new FrostLance(data);tendrils=new Tendrils(data);colony=new SilkColony(data);
     }
     public IKeyEffect Select(string id){
@@ -39,7 +41,7 @@ internal sealed class SkillLibrary : IDisposable {
             case GlitterFlow.Id:return glitter;
             case WeatherScene.FogId:return fog;case WeatherScene.SnowId:return snow;
             case FrostLance.Id:return frost;case Tendrils.Id:return tendrils;case SilkColony.Id:return colony;
-            case MemePop.Id:return Pop;
+            case MemePop.Id:return Pop;case DoomSurge.Id:return Doom;
             case VoxelFuse.Id:return Fuse;case SlingPortal.Id:return Portal;case Prism.Id:return prism;
             case BlackHole.Id:return hole;case InkSplash.Id:return ink;default:return glass;
         }
@@ -48,8 +50,9 @@ internal sealed class SkillLibrary : IDisposable {
         fog.tuning=settings.fog;snow.tuning=settings.snow;
         Fuse.fuseMs=settings.fuseMs;
         Portal.color=settings.portalColor;Portal.tuning=settings.portal.Copy();
+        Doom.color=settings.doomColor;
         tendrils.color=settings.tendrilColor;tendrils.rainbow=settings.rainbow;colony.color=settings.spiderColor;
         ink.enhanced=settings.inkEnhanced;hole.enhanced=settings.holeEnhanced;
     }
-    public void Dispose(){glitter.Dispose();fog.Dispose();snow.Dispose();Fuse.Dispose();Portal.Dispose();Pop.Dispose();prism.Dispose();frost.Dispose();colony.Dispose();tendrils.Dispose();}
+    public void Dispose(){glitter.Dispose();fog.Dispose();snow.Dispose();Fuse.Dispose();Portal.Dispose();Pop.Dispose();Doom.Dispose();prism.Dispose();frost.Dispose();colony.Dispose();tendrils.Dispose();}
 }

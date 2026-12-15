@@ -1,0 +1,13 @@
+{
+  "id": "doomsday-doom",
+  "title": "Avengers Doomsday · Doom & Iron Man",
+  "titleZh": "复联5 毁灭博士 · 面具下钢铁侠",
+  "soundPack": "doomsday",
+  "effectId": "hahhub-doomsurge",
+  "entry": "index.html",
+  "modes": [
+    { "id": "reveal", "label": "Mask Reveal (Doom -> Iron Man)", "labelZh": "绿焰揭面 (连击裂开毁灭面具露钢铁侠)" },
+    { "id": "stage",  "label": "3-Zone Battle Stage", "labelZh": "三区联动 (左绿焰 · 中裂甲 · 右钢铁侠)" },
+    { "id": "rdj",    "label": "RDJ Unmasking Meme", "labelZh": "名场面 (唐尼绿西装摘毁灭博士面具)" }
+  ]
+}

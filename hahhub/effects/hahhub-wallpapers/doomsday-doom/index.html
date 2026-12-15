@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920,height=720,initial-scale=1">
+<title>Avengers Doomsday - Doctor Doom / Iron Man</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100vw; height: 100vh; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 48%, #0a2618 0%, #05120c 46%, #020604 100%);
+    font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+    color: #d8ffe7;
+  }
+  #fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
+  .scene { position: fixed; inset: 0; width: 100%; height: 100%; display: none; z-index: 10; }
+  body[data-mode="reveal"] .scene-reveal { display: flex; }
+  body[data-mode="stage"] .scene-stage { display: grid; }
+  body[data-mode="rdj"] .scene-rdj { display: flex; }
+
+  /* --- Mode 1: Center Doom Mask -> Mechanical Split Reveal Iron Man HUD --- */
+  .scene-reveal {
+    align-items: center; justify-content: center; position: relative;
+  }
+  .wing {
+    position: absolute; top: 50%; width: 540px; height: 520px; transform: translateY(-50%);
+    border-radius: 28px; overflow: hidden; opacity: .44;
+    border: 2px solid rgba(24, 255, 109, .26);
+    filter: saturate(1.15) contrast(1.08);
+    transition: opacity .18s ease-out, transform .18s ease-out, box-shadow .18s ease-out;
+  }
+  .wing-left { left: 44px; box-shadow: inset 0 0 60px #020604, 0 0 38px rgba(24,255,109,.16); }
+  .wing-right { right: 44px; border-color: rgba(77, 243, 255, .28); box-shadow: inset 0 0 60px #020604, 0 0 38px rgba(77,243,255,.15); }
+  .wing img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .wing::after {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(circle at center, transparent 36%, rgba(2,8,5,.86) 100%);
+  }
+  .wing.active-l { opacity: .88; transform: translateY(-50%) scale(1.03); box-shadow: 0 0 56px rgba(24,255,109,.55); }
+  .wing.active-r { opacity: .90; transform: translateY(-50%) scale(1.03); box-shadow: 0 0 56px rgba(77,243,255,.55); }
+
+  .core-wrap {
+    position: relative; width: 560px; height: 560px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .rune-ring {
+    position: absolute; inset: -30px; border-radius: 50%;
+    border: 2px dashed rgba(24, 255, 109, .55);
+    box-shadow: 0 0 42px rgba(24, 255, 109, .32), inset 0 0 34px rgba(24, 255, 109, .22);
+    animation: spinCW 26s linear infinite;
+    transition: border-color .22s, box-shadow .22s;
+  }
+  .rune-ring.r2 {
+    inset: -12px; border-style: solid; border-width: 2px;
+    border-color: rgba(24,255,109,.75) transparent rgba(24,255,109,.75) transparent;
+    animation: spinCCW 14s linear infinite;
+  }
+  body.awakened .rune-ring {
+    border-color: rgba(77, 243, 255, .82);
+    box-shadow: 0 0 64px rgba(77, 243, 255, .58), inset 0 0 44px rgba(24, 255, 109, .36);
+  }
+  @keyframes spinCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  @keyframes spinCCW { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+
+  .portal-core {
+    position: relative; width: 508px; height: 508px; border-radius: 50%;
+    overflow: hidden; background: #030906;
+    border: 4px solid #18ff6d;
+    box-shadow: 0 0 48px rgba(24,255,109,.48), inset 0 0 40px rgba(0,0,0,.9);
+    transition: border-color .2s, box-shadow .2s, transform .14s cubic-bezier(.18,1.5,.32,1);
+  }
+  body.awakened .portal-core {
+    border-color: #4df3ff;
+    box-shadow: 0 0 68px rgba(77,243,255,.72), 0 0 110px rgba(24,255,109,.45);
+  }
+  .portal-core.kick { transform: scale(1.038); }
+
+  /* Under-mask layer: Iron Man / Tony Stark HUD */
+  .iron-under {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    filter: contrast(1.12) saturate(1.18);
+  }
+  .iron-under img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.08); }
+  .arc-glow {
+    position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(circle at 50% 52%, rgba(77,243,255,.16) 0%, rgba(255,82,42,.12) 48%, rgba(2,10,8,.55) 100%);
+  }
+
+  /* Split mechanical Doom mask shutters */
+  .mask-half {
+    position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden;
+    will-change: transform, opacity;
+    transition: transform .16s cubic-bezier(.22,1,.36,1), opacity .22s ease;
+  }
+  .mask-left  { left: 0; border-right: 2px solid rgba(24,255,109,.9); box-shadow: 4px 0 22px rgba(24,255,109,.8); }
+  .mask-right { right: 0; border-left: 2px solid rgba(24,255,109,.9); box-shadow: -4px 0 22px rgba(24,255,109,.8); }
+  .mask-half img {
+    position: absolute; top: 0; width: 508px; height: 508px; object-fit: cover; object-position: center 28%;
+    filter: contrast(1.16) brightness(.96);
+  }
+  .mask-left img  { left: 0; }
+  .mask-right img { right: 0; }
+  /* Glowing emerald eyes over closed mask */
+  .eye-glow {
+    position: absolute; top: 37.5%; width: 64px; height: 22px; border-radius: 50%;
+    background: radial-gradient(ellipse at center, #e6fff0 0%, #18ff6d 42%, transparent 78%);
+    filter: blur(2px); opacity: .78; pointer-events: none;
+    animation: eyePulse 2.4s ease-in-out infinite;
+  }
+  .mask-left .eye-glow  { right: 54px; }
+  .mask-right .eye-glow { left: 54px; }
+  @keyframes eyePulse { 0%,100% { opacity: .52; transform: scale(.94); } 50% { opacity: .96; transform: scale(1.12); } }
+
+  .hud-caption {
+    position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+    padding: 8px 28px; border-radius: 999px;
+    background: rgba(4, 18, 12, .82);
+    border: 2px solid rgba(24, 255, 109, .75);
+    box-shadow: 0 0 26px rgba(24, 255, 109, .34);
+    font-size: 19px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase;
+    color: #9dffbf; white-space: nowrap; z-index: 25;
+    transition: all .22s ease;
+  }
+  body.awakened .hud-caption {
+    background: rgba(8, 22, 34, .88);
+    border-color: #4df3ff;
+    color: #c7f9ff;
+    box-shadow: 0 0 34px rgba(77, 243, 255, .62);
+  }
+  .charge-bar {
+    position: absolute; top: 22px; left: 50%; transform: translateX(-50%);
+    width: 440px; height: 8px; border-radius: 999px;
+    background: rgba(24,255,109,.15); border: 1px solid rgba(24,255,109,.4);
+    overflow: hidden; z-index: 25;
+  }
+  .charge-fill {
+    width: 0%; height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, #18ff6d 0%, #4df3ff 68%, #ffd15c 100%);
+    box-shadow: 0 0 18px #18ff6d;
+    transition: width .12s ease-out;
+  }
+
+  /* --- Mode 2: 3-Zone Battle Stage --- */
+  .scene-stage { grid-template-columns: 1fr 1fr 1fr; padding: 34px 28px; gap: 26px; }
+  .st-col {
+    position: relative; border-radius: 26px; overflow: hidden;
+    background: rgba(6, 20, 14, .88); border: 3px solid rgba(24, 255, 109, .45);
+    box-shadow: 0 0 30px rgba(24, 255, 109, .18);
+    display: flex; flex-direction: column;
+    transition: transform .15s cubic-bezier(.2,1.5,.35,1), box-shadow .15s, border-color .15s;
+  }
+  .st-col.c2 { border-color: rgba(77, 243, 255, .52); }
+  .st-col.c3 { border-color: rgba(255, 96, 58, .55); }
+  .st-col.hit { transform: scale(1.035); box-shadow: 0 0 54px rgba(24, 255, 109, .68); border-color: #18ff6d; }
+  .st-col.c2.hit { box-shadow: 0 0 54px rgba(77, 243, 255, .75); border-color: #4df3ff; }
+  .st-col.c3.hit { box-shadow: 0 0 54px rgba(255, 110, 58, .75); border-color: #ffd15c; }
+  .st-media { flex: 1; position: relative; overflow: hidden; }
+  .st-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .st-label {
+    padding: 14px 20px; font-size: 20px; font-weight: 800; letter-spacing: 1px;
+    background: linear-gradient(90deg, rgba(4,16,10,.95), rgba(8,28,18,.92));
+    border-top: 2px solid rgba(24,255,109,.35);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .st-label small { font-size: 13px; opacity: .75; font-weight: 600; }
+
+  /* --- Mode 3: RDJ Unmasking Fullscreen --- */
+  .scene-rdj { align-items: center; justify-content: center; background: #030b07; }
+  .rdj-frame {
+    width: 100%; height: 100%; position: relative; display: flex; align-items: center; justify-content: center;
+    transition: transform .14s cubic-bezier(.2,1.4,.35,1);
+  }
+  .rdj-frame.hit { transform: scale(1.04); }
+  .rdj-frame img { height: 100%; width: 100%; object-fit: cover; filter: contrast(1.08) saturate(1.12); }
+  .rdj-vignette {
+    position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(circle at center, rgba(24,255,109,0) 42%, rgba(3,18,10,.78) 100%);
+  }
+</style>
+</head>
+<body data-mode="reveal">
+  <canvas id="fx" width="1920" height="720"></canvas>
+
+  <!-- Mode 1: Mechanical Split Doom Mask -> Iron Man HUD -->
+  <div class="scene scene-reveal">
+    <div class="charge-bar"><div class="charge-fill" id="chargeFill"></div></div>
+    <div class="wing wing-left" id="wingL"><img src="assets/doom_magic.webp" alt="Doom"></div>
+    <div class="wing wing-right" id="wingR"><img src="assets/iron_armor.webp" alt="Iron Man"></div>
+
+    <div class="core-wrap">
+      <div class="rune-ring"></div>
+      <div class="rune-ring r2"></div>
+      <div class="portal-core" id="portalCore" onclick="hahhubPulse(1,6)">
+        <div class="iron-under">
+          <img src="assets/tony_hud.webp" alt="Tony Stark HUD">
+          <div class="arc-glow"></div>
+        </div>
+        <div class="mask-half mask-left" id="maskL">
+          <img src="assets/doom_mask.webp" alt="Doom Left">
+          <div class="eye-glow"></div>
+        </div>
+        <div class="mask-half mask-right" id="maskR">
+          <img src="assets/doom_mask.webp" alt="Doom Right">
+          <div class="eye-glow"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-caption" id="hudCaption">AVENGERS : DOOMSDAY · 连续敲击揭开面具</div>
+  </div>
+
+  <!-- Mode 2: 3-Zone Battle Stage -->
+  <div class="scene scene-stage">
+    <div class="st-col c1" id="st0" onclick="hahhubPulse(0,1)">
+      <div class="st-media"><img src="assets/doom_magic.webp" alt="Doom Magic"></div>
+      <div class="st-label"><span>毁灭绿焰 · DOOM</span><small>左区 · 秘术电击 / 锻造</small></div>
+    </div>
+    <div class="st-col c2" id="st1" onclick="hahhubPulse(1,5)">
+      <div class="st-media">
+        <img src="assets/tony_hud.webp" alt="Tony HUD" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;">
+        <img id="stMask" src="assets/doom_mask.webp" alt="Doom Mask" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 26%;transition:opacity .22s,transform .22s;">
+      </div>
+      <div class="st-label" style="color:#b8f7ff;"><span>面具觉醒 · REVEAL</span><small>中区 · 咔嚓开合 / J.A.R.V.I.S</small></div>
+    </div>
+    <div class="st-col c3" id="st2" onclick="hahhubPulse(2,1)">
+      <div class="st-media"><img src="assets/iron_armor.webp" alt="Iron Man"></div>
+      <div class="st-label" style="color:#ffd8a8;"><span>面具之下 · IRON MAN</span><small>右区 · 掌心炮 / I AM IRON MAN</small></div>
+    </div>
+  </div>
+
+  <!-- Mode 3: RDJ Unmasking -->
+  <div class="scene scene-rdj">
+    <div class="rdj-frame" id="rdjFrame" onclick="hahhubPulse(1,4)">
+      <img src="assets/rdj_reveal.webp" alt="RDJ Unmasking">
+      <div class="rdj-vignette"></div>
+    </div>
+    <div class="hud-caption" style="bottom:20px;">NEW MASK, SAME TASK · AVENGERS DOOMSDAY</div>
+  </div>
+
+<script>
+  (function(){
+    var q = new URLSearchParams(location.search);
+    var m = q.get('mode');
+    if (m === 'reveal' || m === 'stage' || m === 'rdj') document.body.setAttribute('data-mode', m);
+  })();
+
+  var charge = 0, lastHitTime = 0;
+  var maskL = document.getElementById('maskL');
+  var maskR = document.getElementById('maskR');
+  var stMask = document.getElementById('stMask');
+  var portalCore = document.getElementById('portalCore');
+  var chargeFill = document.getElementById('chargeFill');
+  var hudCaption = document.getElementById('hudCaption');
+  var wingL = document.getElementById('wingL');
+  var wingR = document.getElementById('wingR');
+
+  // Lightweight 60fps emerald embers & keystroke lightning canvas
+  var canvas = document.getElementById('fx');
+  var ctx = canvas.getContext('2d');
+  var embers = [];
+  for (var i = 0; i < 48; i++) {
+    embers.push({
+      x: Math.random() * 1920, y: Math.random() * 720,
+      vx: (Math.random() - 0.5) * 0.55, vy: -0.55 - Math.random() * 1.15,
+      r: 1.4 + Math.random() * 2.8, a: 0.35 + Math.random() * 0.65, p: Math.random() * 6.28
+    });
+  }
+  var bolts = [];
+
+  function spawnBolt(zone, cyan) {
+    var sx = zone === 0 ? 120 + Math.random() * 440 : (zone === 2 ? 1360 + Math.random() * 440 : 760 + Math.random() * 400);
+    var sy = 140 + Math.random() * 440;
+    var tx = 960 + (Math.random() - 0.5) * 140;
+    var ty = 360 + (Math.random() - 0.5) * 160;
+    bolts.push({ sx: sx, sy: sy, tx: tx, ty: ty, life: 1.0, cyan: cyan });
+    if (bolts.length > 10) bolts.shift();
+  }
+
+  function applyMaskState() {
+    var pct = Math.max(0, Math.min(1, charge));
+    var shift = pct * 105; // 0% -> 105% slides completely open!
+    var op = pct > 0.82 ? Math.max(0, 1 - (pct - 0.82) / 0.18) : 1;
+    maskL.style.transform = 'translate3d(' + (-shift) + '%,0,0)';
+    maskR.style.transform = 'translate3d(' + shift + '%,0,0)';
+    maskL.style.opacity = op;
+    maskR.style.opacity = op;
+    if (stMask) {
+      stMask.style.opacity = Math.max(0, 1 - pct * 1.15);
+      stMask.style.transform = 'scale(' + (1 + pct * 0.12) + ')';
+    }
+    chargeFill.style.width = (pct * 100).toFixed(1) + '%';
+    var awake = pct >= 0.68;
+    document.body.classList.toggle('awakened', awake);
+    hudCaption.textContent = awake
+      ? 'NEW MASK, SAME TASK · I AM IRON MAN'
+      : (pct > 0.15 ? 'DOOM MASK FRACTURING · ' + Math.round(pct * 100) + '%' : 'AVENGERS : DOOMSDAY · 连续敲击揭开面具');
+  }
+
+  var timers = [0, 0, 0, 0];
+  window.hahhubSetMode = function(mode) {
+    if (mode === 'reveal' || mode === 'stage' || mode === 'rdj') {
+      document.body.setAttribute('data-mode', mode);
+    }
+  };
+  window.hahhubPulse = function(zone, combo) {
+    var z = (zone === 0 || zone === 2) ? zone : 1;
+    lastHitTime = performance.now();
+    var boost = (z === 1 ? 0.30 : 0.22) + Math.min(0.18, (combo || 0) * 0.025);
+    charge = Math.min(1.0, charge + boost);
+    applyMaskState();
+
+    spawnBolt(z, z === 2 || charge >= 0.68);
+    if (charge >= 0.68) spawnBolt(z === 0 ? 2 : 0, true);
+
+    portalCore.classList.remove('kick'); void portalCore.offsetWidth; portalCore.classList.add('kick');
+    clearTimeout(timers[3]); timers[3] = setTimeout(function(){ portalCore.classList.remove('kick'); }, 150);
+
+    if (z === 0) {
+      wingL.classList.add('active-l');
+      clearTimeout(timers[0]); timers[0] = setTimeout(function(){ wingL.classList.remove('active-l'); }, 260);
+    } else if (z === 2) {
+      wingR.classList.add('active-r');
+      clearTimeout(timers[2]); timers[2] = setTimeout(function(){ wingR.classList.remove('active-r'); }, 260);
+    }
+    var st = document.getElementById('st' + z);
+    if (st) {
+      st.classList.add('hit');
+      setTimeout(function(){ st.classList.remove('hit'); }, 220);
+    }
+    var rf = document.getElementById('rdjFrame');
+    if (rf) {
+      rf.classList.add('hit');
+      setTimeout(function(){ rf.classList.remove('hit'); }, 160);
+    }
+  };
+
+  function tick(now) {
+    if (charge > 0 && now - lastHitTime > 1800) {
+      charge = Math.max(0, charge - 0.012);
+      applyMaskState();
+    }
+    ctx.clearRect(0, 0, 1920, 720);
+    var awake = charge >= 0.68;
+    for (var i = 0; i < embers.length; i++) {
+      var e = embers[i];
+      e.x += e.vx + Math.sin(now * 0.002 + e.p) * 0.35;
+      e.y += e.vy * (1 + charge * 1.4);
+      if (e.y < -10) { e.y = 730; e.x = Math.random() * 1920; }
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.r, 0, 6.283);
+      ctx.fillStyle = (awake && i % 3 === 0)
+        ? 'rgba(77,243,255,' + (e.a * 0.85) + ')'
+        : 'rgba(24,255,109,' + (e.a * 0.72) + ')';
+      ctx.fill();
+    }
+    for (var b = bolts.length - 1; b >= 0; b--) {
+      var bl = bolts[b];
+      bl.life -= 0.085;
+      if (bl.life <= 0) { bolts.splice(b, 1); continue; }
+      ctx.beginPath();
+      ctx.moveTo(bl.sx, bl.sy);
+      var segs = 7;
+      for (var s = 1; s < segs; s++) {
+        var t = s / segs;
+        var jx = bl.sx + (bl.tx - bl.sx) * t + (Math.random() - 0.5) * 44;
+        var jy = bl.sy + (bl.ty - bl.sy) * t + (Math.random() - 0.5) * 44;
+        ctx.lineTo(jx, jy);
+      }
+      ctx.lineTo(bl.tx, bl.ty);
+      ctx.strokeStyle = bl.cyan ? 'rgba(77,243,255,' + bl.life + ')' : 'rgba(24,255,109,' + bl.life + ')';
+      ctx.lineWidth = 5 * bl.life;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(235,255,244,' + bl.life + ')';
+      ctx.lineWidth = 1.8 * bl.life;
+      ctx.stroke();
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+</script>
+</body>
+</html>

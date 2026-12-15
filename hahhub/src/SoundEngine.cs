@@ -125,7 +125,7 @@ internal sealed class SoundEngine : IDisposable {
     int comboCount;
     int lastZone = -1;
 
-    static readonly string[] BuiltinPackIds = { "effect", "chiikawa", "abstract" };
+    static readonly string[] BuiltinPackIds = { "effect", "chiikawa", "doomsday", "abstract" };
 
     public SoundEngine() {
         InitSynthesizedBank();
@@ -177,6 +177,18 @@ internal sealed class SoundEngine : IDisposable {
             var disk = TryReadMetaFromDisk("chiikawa");
             if (disk != null) return disk;
             return DefaultChiikawaMeta();
+        }
+        if (string.Equals(packId, "doomsday", StringComparison.OrdinalIgnoreCase)) {
+            var disk = TryReadMetaFromDisk("doomsday");
+            if (disk != null) return disk;
+            return new SoundPackMeta {
+                id = "doomsday", title = "Avengers Doomsday · Doom & Iron Man", titleZh = "复联5 毁灭博士 · 面具下钢铁侠", zoned = true,
+                zones = new[] {
+                    new SoundZoneMeta { name = "毁灭绿焰", color = "#18FF6D", minX = 0f, maxX = .34f, words = new[] { "DOOM!", "绿焰秘术", "ARCANE!" } },
+                    new SoundZoneMeta { name = "面具揭开", color = "#4DF3FF", minX = .34f, maxX = .66f, words = new[] { "面具裂开!", "MARK V", "J.A.R.V.I.S." } },
+                    new SoundZoneMeta { name = "钢铁侠觉醒", color = "#FF5E3A", minX = .66f, maxX = 1.01f, words = new[] { "I AM IRON MAN", "掌心炮!", "复联集结!" } }
+                }
+            };
         }
         if (string.Equals(packId, "abstract", StringComparison.OrdinalIgnoreCase)) {
             var disk = TryReadMetaFromDisk("abstract");
@@ -246,11 +258,11 @@ internal sealed class SoundEngine : IDisposable {
         float pan = cfg.spatialPan && key != null ? Math.Max(-.72f, Math.Min(.72f, (key.x - .5f) * 1.44f)) : 0f;
         float vol = cfg.volume * .01f;
 
-        // If user selected MemePop visual effect and audio is on "effect", automatically play chiikawa/abstract clips!
+        // Auto-pair signature visual effects with their dedicated audio packs when set to "effect"
         string activePack = cfg.pack;
-        if (string.Equals(activePack, "effect", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(effectId, MemePop.Id, StringComparison.OrdinalIgnoreCase)) {
-            activePack = "chiikawa";
+        if (string.Equals(activePack, "effect", StringComparison.OrdinalIgnoreCase)) {
+            if (string.Equals(effectId, MemePop.Id, StringComparison.OrdinalIgnoreCase)) activePack = "chiikawa";
+            else if (string.Equals(effectId, DoomSurge.Id, StringComparison.OrdinalIgnoreCase)) activePack = "doomsday";
         }
 
         if (!string.Equals(activePack, "effect", StringComparison.OrdinalIgnoreCase)) {
@@ -305,6 +317,7 @@ internal sealed class SoundEngine : IDisposable {
         else if (effectId == SilkColony.Id) bankKey = "silk";
         else if (effectId == VoxelFuse.Id) bankKey = "fuse";
         else if (effectId == SlingPortal.Id) bankKey = "portal";
+        else if (effectId == DoomSurge.Id) bankKey = "doom";
         else if (effectId == MemePop.Id) bankKey = "abstract";
 
         float[][] clips;
@@ -353,10 +366,11 @@ internal sealed class SoundEngine : IDisposable {
             LoadWavFolder(dir, pack.allClips);
             for (int z = 0; z < 3; z++) pack.allClips.AddRange(pack.zoneClips[z]);
         }
-        // Fallback synthesized abstract clips if no wav files present for abstract/chiikawa
-        if (pack.allClips.Count == 0 && (string.Equals(packId, "abstract", StringComparison.OrdinalIgnoreCase) || string.Equals(packId, "chiikawa", StringComparison.OrdinalIgnoreCase))) {
+        // Fallback synthesized clips if no wav files present for built-in packs
+        if (pack.allClips.Count == 0 && (string.Equals(packId, "abstract", StringComparison.OrdinalIgnoreCase) || string.Equals(packId, "chiikawa", StringComparison.OrdinalIgnoreCase) || string.Equals(packId, "doomsday", StringComparison.OrdinalIgnoreCase))) {
+            string fbKey = string.Equals(packId, "doomsday", StringComparison.OrdinalIgnoreCase) ? "doom" : "abstract";
             float[][] synth;
-            if (synthCache.TryGetValue("abstract", out synth) && synth.Length >= 3) {
+            if (synthCache.TryGetValue(fbKey, out synth) && synth.Length >= 3) {
                 for (int i = 0; i < synth.Length; i++) {
                     pack.zoneClips[i % 3].Add(synth[i]);
                     pack.allClips.Add(synth[i]);
@@ -699,6 +713,7 @@ internal sealed class SoundEngine : IDisposable {
         synthCache["fuse"] = new[] { SynthFuse(r) };
         synthCache["burst"] = new[] { SynthBurst(r, 1.0f), SynthBurst(r, .86f) };
         synthCache["portal"] = new[] { SynthPortal(r, 1.0f), SynthPortal(r, 1.12f) };
+        synthCache["doom"] = new[] { SynthDoom(r, 1.0f), SynthDoom(r, .88f), SynthDoom(r, 1.15f) };
         synthCache["abstract"] = new[] { SynthBoing(340f, 680f), SynthQuack(), SynthWoodfish(), SynthSqueak(780f, 1420f), SynthSlide(920f, 310f), SynthYahaMock() };
     }
 
@@ -872,6 +887,23 @@ internal sealed class SoundEngine : IDisposable {
             float hum = (float)Math.Sin(2 * Math.PI * 240f * pitch * t) * .28f;
             float env = Math.Min(1f, t * 90f) * (float)Math.Exp(-t * 15f);
             b[i] = (crackle * .55f + hum) * env * .88f;
+        }
+        return b;
+    }
+
+    static float[] SynthDoom(Random r, float pitch) {
+        int n = (int)(SampleRate * .30f);
+        var b = new float[n];
+        double ph = 0; float prev = 0f;
+        for (int i = 0; i < n; i++) {
+            float t = i / (float)SampleRate;
+            float f = (86f + 42f * (float)Math.Exp(-t * 14f)) * pitch;
+            ph += 2 * Math.PI * f / SampleRate;
+            float brass = (float)(Math.Sin(ph) * .55 + Math.Sin(ph * 2.01) * .28 + Math.Sin(ph * 3.0) * .16);
+            float w = (float)(r.NextDouble() * 2 - 1);
+            float arc = (w - prev * .78f) * (r.NextDouble() > .80 ? 1.35f : .25f); prev = w;
+            float env = Math.Min(1f, t * 110f) * (float)Math.Exp(-t * 9.5f);
+            b[i] = (brass * .66f + arc * .42f) * env * .92f;
         }
         return b;
     }

@@ -1,0 +1,29 @@
+{
+  "id": "doomsday",
+  "title": "Doomsday · Iron Man",
+  "titleZh": "复联5 毁灭博士 · 钢铁侠",
+  "zoned": true,
+  "zones": [
+    {
+      "name": "毁灭绿焰",
+      "color": "#18FF6D",
+      "minX": 0.0,
+      "maxX": 0.34,
+      "words": ["DOOM!", "绿焰秘术!", "⚡⚡", "拉脱维尼亚!"]
+    },
+    {
+      "name": "面具揭开",
+      "color": "#4DF3FF",
+      "minX": 0.34,
+      "maxX": 0.66,
+      "words": ["咔嚓!!", "面具开启!", "NEW MASK!", "J.A.R.V.I.S"]
+    },
+    {
+      "name": "钢铁侠觉醒",
+      "color": "#FF5E3A",
+      "minX": 0.66,
+      "maxX": 1.01,
+      "words": ["I AM IRON MAN!", "掌心炮!!", "MARK 85!", "高能充能!"]
+    }
+  ]
+}

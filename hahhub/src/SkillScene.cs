@@ -115,7 +115,7 @@ internal sealed class SkillOptions {
     public WeatherTuning fog=new WeatherTuning(),snow=new WeatherTuning();
     public PortalTuning portal=new PortalTuning();
     public int fuseMs=VoxelFuse.DefaultFuseMs;
-    public int tendrilColor=0x9567ae, spiderColor=0x191722, portalColor=SlingPortal.DefaultColor;
+    public int tendrilColor=0x9567ae, spiderColor=0x191722, portalColor=SlingPortal.DefaultColor, doomColor=DoomSurge.DefaultColor;
     public static SkillOptions Read(){
         var file=Path.Combine(Project.Data,"skills.json");
         if(!File.Exists(file))return new SkillOptions();
@@ -124,7 +124,7 @@ internal sealed class SkillOptions {
         o.snow=o.snow??new WeatherTuning();o.snow.Clamp();
         o.portal=o.portal??new PortalTuning();o.portal.Clamp();
         o.fuseMs=Math.Max(VoxelFuse.MinFuseMs,Math.Min(VoxelFuse.MaxFuseMs,o.fuseMs));
-        o.tendrilColor &= 0xffffff;o.spiderColor &= 0xffffff;o.portalColor &= 0xffffff;
+        o.tendrilColor &= 0xffffff;o.spiderColor &= 0xffffff;o.portalColor &= 0xffffff;o.doomColor &= 0xffffff;
         return o;
     }
     public void Save(){Project.Atomic(Path.Combine(Project.Data,"skills.json"),Project.Json.Serialize(this));}

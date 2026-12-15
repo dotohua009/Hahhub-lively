@@ -63,7 +63,7 @@ internal sealed partial class Studio {
         hex.TextChanged+=delegate{if(painting)return;var t=hex.Text.Trim();if(t.StartsWith("#"))t=t.Substring(1);
             int rgb;if(t.Length!=6||!int.TryParse(t,NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out rgb)){ColorIsValid(false);return;}
             FromRgb(rgb);PaintColor(false);};
-        foreach(int rgb in new[]{0xDAE8F7,0x86BAFF,0x68E1EC,0xB09BFF,0xED94C5,0xFA9B81,0xF2CD83,0x91CFB5}){
+        foreach(int rgb in new[]{0xDAE8F7,0x86BAFF,0x68E1EC,0xB09BFF,0xED94C5,0xFA9B81,0xF2CD83,0x91CFB5,0x18FF6D}){
             var button=new Button{Margin=new Thickness(2),Height=22,Padding=new Thickness(0),Background=RgbBrush(rgb),ToolTip="#"+rgb.ToString("X6")};
             AutomationProperties.SetName(button,"#"+rgb.ToString("X6"));button.Click+=delegate{FromRgb(rgb);PaintColor(true);};
             Get<System.Windows.Controls.Primitives.UniformGrid>("ColorPresets").Children.Add(button);
@@ -71,10 +71,11 @@ internal sealed partial class Studio {
         Get<Button>("CancelColor").Click+=delegate{CloseEditor();};
         Get<Button>("ApplyColor").Click+=delegate{
             try{
-                if(BodyColor||selectedId==SlingPortal.Id){
+                if(BodyColor||selectedId==SlingPortal.Id||selectedId==DoomSurge.Id){
                     var next=SkillOptions.Read();
                     if(selectedId==Tendrils.Id){next.tendrilColor=chosenColor;next.rainbow=false;}
                     else if(selectedId==SlingPortal.Id)next.portalColor=chosenColor;
+                    else if(selectedId==DoomSurge.Id)next.doomColor=chosenColor;
                     else next.spiderColor=chosenColor;
                     next.Save();options=next;library.Configure(next);Get<CheckBox>("Spectrum").IsChecked=next.rainbow;
                 }else{
