@@ -5,11 +5,15 @@
 
 hahhub 是为 IPI 84 透明屏键盘打造的 Windows x64 桌面交互工坊：将透明键盘屏变成实时响应按键的 60 FPS 动态特效与粒子画布，内置独立动态壁纸中心与 24 路低延迟立体声音效引擎，无需 Wallpaper Engine 即可一键体验。
 
-[下载最新 Windows x64 版 (v1.6.0)](https://github.com/dotohua009/Hahhub-lively/releases/latest/download/hahhub-windows-x64.zip) · [查看全部版本与演示视频 (Releases)](https://github.com/dotohua009/Hahhub-lively/releases) · [详细使用说明](hahhub/README.md) · [KeyBloom 旧版说明](KEYBLOOM.md)
+[下载最新 Windows x64 版 (v1.6.1)](https://github.com/dotohua009/Hahhub-lively/releases/latest/download/hahhub-windows-x64.zip) · [查看全部版本与演示视频 (Releases)](https://github.com/dotohua009/Hahhub-lively/releases) · [详细使用说明](hahhub/README.md) · [KeyBloom 旧版说明](KEYBLOOM.md)
 
 ---
 
 ## 最新效果与小资讯 · What's New
+
+### 🔊 v1.6.1 — 新增「DOOM! 魔性连喊」专属按键语音包
+- **每按一颗键必喊 `DOOM! DOOM!!`**：收录 10 条 0ms 起音的电影级金属面具腔 `"DOOM!" / "DOOM!!" / "DOOM!!!" / "I AM DOOM!"` 语音切片（兼顾真实反派低吼原声与高频连击节奏变体），连敲自动左右立体声此起彼伏，并配合「声浪矩阵」让底屏 84 键随每一声 `DOOM!` 轰然跳起绿色频谱柱！
+- 已设为「绿焰秘术」与复联 5 全屏粒子动态壁纸的默认联动音效，原 17 条电影综合音效包完整保留于下拉菜单随时可切换。
 
 ### 🎵 v1.6.0 — 实时声音视觉化「声浪矩阵 / Audio Matrix」（精准匹配 IPI 84 物理 84 键！）
 - **Win32 WASAPI 零延迟系统音频采集 + 512 点 15 频段 FFT**：无需麦克风、零额外依赖，实时抓取电脑正在播放的一切音乐、电影与游戏声音，自动增益并精确映射到 IPI 84 从左到右 15 列物理键位；放歌时自动 60 FPS 全屏点亮，暂停静音后自动休眠 0% CPU。

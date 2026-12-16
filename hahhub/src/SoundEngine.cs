@@ -125,7 +125,7 @@ internal sealed class SoundEngine : IDisposable {
     int comboCount;
     int lastZone = -1;
 
-    static readonly string[] BuiltinPackIds = { "effect", "chiikawa", "doomsday", "abstract" };
+    static readonly string[] BuiltinPackIds = { "effect", "doom-voice", "doomsday", "chiikawa", "abstract" };
 
     public SoundEngine() {
         InitSynthesizedBank();
@@ -177,6 +177,18 @@ internal sealed class SoundEngine : IDisposable {
             var disk = TryReadMetaFromDisk("chiikawa");
             if (disk != null) return disk;
             return DefaultChiikawaMeta();
+        }
+        if (string.Equals(packId, "doom-voice", StringComparison.OrdinalIgnoreCase)) {
+            var disk = TryReadMetaFromDisk("doom-voice");
+            if (disk != null) return disk;
+            return new SoundPackMeta {
+                id = "doom-voice", title = "DOOM! DOOM!! Voice Spam", titleZh = "DOOM! 魔性连喊", zoned = true,
+                zones = new[] {
+                    new SoundZoneMeta { name = "DOOM!", color = "#18FF6D", minX = 0f, maxX = .34f, words = new[] { "DOOM!", "DOOOM!!", "DOOM!" } },
+                    new SoundZoneMeta { name = "DOOM!!", color = "#52F5FF", minX = .34f, maxX = .66f, words = new[] { "DOOM!!", "I AM DOOM!", "DOOM!" } },
+                    new SoundZoneMeta { name = "DOOM!!!", color = "#FFD166", minX = .66f, maxX = 1.01f, words = new[] { "DOOM!!!", "DOOM!!", "DOOM!" } }
+                }
+            };
         }
         if (string.Equals(packId, "doomsday", StringComparison.OrdinalIgnoreCase)) {
             var disk = TryReadMetaFromDisk("doomsday");
@@ -262,7 +274,7 @@ internal sealed class SoundEngine : IDisposable {
         string activePack = cfg.pack;
         if (string.Equals(activePack, "effect", StringComparison.OrdinalIgnoreCase)) {
             if (string.Equals(effectId, MemePop.Id, StringComparison.OrdinalIgnoreCase)) activePack = "chiikawa";
-            else if (string.Equals(effectId, DoomSurge.Id, StringComparison.OrdinalIgnoreCase)) activePack = "doomsday";
+            else if (string.Equals(effectId, DoomSurge.Id, StringComparison.OrdinalIgnoreCase)) activePack = "doom-voice";
         }
 
         if (!string.Equals(activePack, "effect", StringComparison.OrdinalIgnoreCase)) {

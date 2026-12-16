@@ -1,0 +1,11 @@
+{
+  "id": "doom-voice",
+  "title": "DOOM! DOOM!! Voice Spam",
+  "titleZh": "DOOM! 魔性连喊",
+  "zoned": true,
+  "zones": [
+    { "name": "DOOM!", "color": "#18FF6D", "minX": 0.0, "maxX": 0.34, "words": ["DOOM!", "DOOOM!!", "DOOM!"] },
+    { "name": "DOOM!!", "color": "#52F5FF", "minX": 0.34, "maxX": 0.66, "words": ["DOOM!!", "I AM DOOM!", "DOOM!"] },
+    { "name": "DOOM!!!", "color": "#FFD166", "minX": 0.66, "maxX": 1.01, "words": ["DOOM!!!", "DOOM!!", "DOOM!"] }
+  ]
+}

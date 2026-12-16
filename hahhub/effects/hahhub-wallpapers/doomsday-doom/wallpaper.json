@@ -2,7 +2,7 @@
   "id": "doomsday-doom",
   "title": "Avengers Doomsday · I AM DOOM / IRON MAN",
   "titleZh": "复联5 · I AM DOOM ⇄ IRON MAN",
-  "soundPack": "doomsday",
+  "soundPack": "doom-voice",
   "effectId": "hahhub-doomsurge",
   "entry": "index.html",
   "modes": [
